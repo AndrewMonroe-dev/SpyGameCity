@@ -19,7 +19,7 @@ function truth(hdg, b, g) {
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
   const URL0 = `http://127.0.0.1:${srv.address().port}/live.html?test`;
   const br = await chromium.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  const errs = [];
+  const errs = []; let home = null;
   const open = async (opt, init) => {
     const ctx = await br.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, ...opt }), p = await ctx.newPage();
     if (init) await p.addInitScript(init);
@@ -35,12 +35,17 @@ function truth(hdg, b, g) {
     let p = await open(); await shot(p, '0-start');
     for (const c of ['DEWITT', 'CHICAGO', 'TOKYO']) {
       await p.click(`text=${c}`); await settled(p); await shot(p, c.toLowerCase() + '-eye');
-      const s = await st(p); console.log(c, 'structures', s.built, 'triangles', s.info.triangles, 'lines', s.info.lines, 'draw calls', s.info.calls);
+      const s = await st(p), seen = await p.evaluate(() => window.__t.seen()); if (c === 'DEWITT') home = await p.evaluate(() => window.__t.sums()); console.log(JSON.stringify(seen)); ok('doors near the player', seen.doors > 5); ok(c === 'DEWITT' ? 'no ads in a small town' : 'ads in a city', (seen.ads > 0) === (c !== 'DEWITT')); console.log(c, 'structures', s.built, 'triangles', s.info.triangles, 'lines', s.info.lines, 'draw calls', s.info.calls);
       await p.click('#bHigh'); await shot(p, c.toLowerCase() + '-high'); await p.click('#bEye');
       if (c === 'DEWITT') {
         const a = (await st(p)).shown; await p.locator('#bWalk').dispatchEvent('pointerdown');
         ok('walk moves the view', await until(p, a => { const s = window.__t.state().shown; return Math.hypot(s.x - a.x, s.z - a.z) > 12; }, a));
         await p.evaluate(() => dispatchEvent(new PointerEvent('pointerup')));
+      }
+      if (c !== 'DEWITT') {
+        ok('a drone can be sent', await p.evaluate(() => window.__t.sendDrone())); ok('the drone is in view', await until(p, () => { const t = window.__t, v = t.drone.group.position.clone().project(t.camera); return t.drone.active && v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1; })); await frames(p, 45); await shot(p, c.toLowerCase() + '-drone');
+        await p.evaluate(() => { const g = window.__t.drone.group, c = window.__t.camera, r = c.position.clone(); window.__seen = g.position.distanceTo(r); }); console.log('drone distance', await p.evaluate(() => Math.round(window.__seen)), 'm');
+        ok('the drone leaves', await until(p, () => !window.__t.drone.active, null, 40000));
       }
       await p.click('#bOff'); const z = await st(p);
       ok('OFF wipes position and map', z.me === null && z.tiles.length === 0 && z.shown.x === 0 && z.mode === 'off', JSON.stringify(z.mem));
@@ -55,6 +60,7 @@ function truth(hdg, b, g) {
     await p.click('#bLive'); await p.waitForFunction(() => window.__t.state().me); await p.evaluate(() => fire(90, 88, 0, 20));
     ok('asks for north when started upright', await until(p, () => /FLAT/.test(document.getElementById('note').textContent)));
     await p.evaluate(() => fire(0, 40, 0, 60)); await settled(p);
+    const here = await p.evaluate(() => window.__t.sums()), both = Object.keys(here).filter(k => home[k]), differ = both.filter(k => home[k] !== here[k]); ok('another phone standing elsewhere sees the same buildings', both.length > 10 && !differ.length, both.length + ' blocks compared, ' + differ.length + ' differ');
     for (const [h, b, g] of [[0, 90, 0], [90, 90, 0], [180, 90, 0], [270, 90, 0], [45, 70, 0], [200, 110, 0], [310, 80, 12], [120, 60, -25]]) {
       await p.evaluate(([h, b, g]) => fire(h, b, g), [h, b, g]);
       const t = truth(h, b, g), good = await until(p, t => { const v = new THREE.Vector3(); window.__t.camera.getWorldDirection(v); return v.x * t[0] - v.z * t[1] + v.y * t[2] > Math.cos(1 * Math.PI / 180); }, t, 8000);

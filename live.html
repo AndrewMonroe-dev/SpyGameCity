@@ -81,16 +81,19 @@
   <p><b>Look up from the screen when you walk.</b></p>
   <p id="msg" role="status"></p>
   <p class="sub">NO GPS HERE? WALK A REAL PLACE INSTEAD</p>
-  <div class="row"><button data-at="42.84275,-84.56913,180">DEWITT</button><button data-at="41.88265,-87.62770,180">CHICAGO</button><button data-at="35.65945,139.70050,320">TOKYO</button></div>
+  <div class="row"><button data-at="42.84275,-84.56913,180">DEWITT</button><button data-at="41.88265,-87.62786,180">CHICAGO</button><button data-at="35.65945,139.70050,320">TOKYO</button></div>
 </div>
 
 <script src="vendor/three.min.js"></script>
 <script src="live-core.js"></script>
+<script src="live-style.js"></script>
+<script src="ads.js"></script>
+<script src="drone.js"></script>
 <script>
 (() => {
 'use strict';
-const L = LiveCore, $ = id => document.getElementById(id), RAD = Math.PI / 180;
-const VIEW_R = 600, KEEP_R = 900, CHUNKS = 8, EYE_H = 1.7;
+const L = LiveCore, ST = LiveStyle, $ = id => document.getElementById(id), RAD = Math.PI / 180;
+const VIEW_R = 600, KEEP_R = 900, DETAIL_R = 170, CHUNKS = ST.CHUNKS, EYE_H = 1.7;
 
 // ---------- renderer ----------
 const canvas = $('gl');
@@ -105,7 +108,7 @@ const camera = new THREE.PerspectiveCamera(65, 1, 0.3, 2600);
 const ORDER = { sky: -20, ground: -10, park: -9, water: -8, road: -7 };
 const groundMat = new THREE.ShaderMaterial({
   depthWrite: false, extensions: { derivatives: true },
-  uniforms: { fogColor: { value: FOG }, fogDensity: { value: 0.0035 } },
+  uniforms: { fogColor: { value: FOG }, fogDensity: { value: 0.0035 }, t: { value: 0 } },
   vertexShader: `varying vec2 vP; varying float vD; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vP = w.xz; vec4 mv = viewMatrix * w; vD = -mv.z; gl_Position = projectionMatrix * mv; }`,
   fragmentShader: `uniform vec3 fogColor; uniform float fogDensity; varying vec2 vP; varying float vD;
     float grid(vec2 p, float s, float w){ vec2 g = abs(fract(p/s - 0.5) - 0.5) * s; vec2 fw = fwidth(p) * w; vec2 l = 1.0 - smoothstep(vec2(0.0), fw, g); return max(l.x, l.y); }
@@ -125,24 +128,31 @@ const flat = color => new THREE.MeshBasicMaterial({ color, depthWrite: false, si
 const MAT = {
   park: flat(0x04160f), parkE: lineMat(0x3bff8a, 0.22), water: flat(0x05213a), waterE: lineMat(0x3aa0ff, 0.6), road: flat(0x07202a),
   main: lineMat(0x36e6ff, 0.9), street: lineMat(0x36e6ff, 0.55), service: lineMat(0x36e6ff, 0.2), foot: lineMat(0x36e6ff, 0.16), rail: lineMat(0xb9d6dd, 0.35), centre: lineMat(0xffb020, 0.45),
-  // walls carry faint floor and window lines so a close wall still reads as a building
+  // wall = (window column, floor, style). Style 0 has windows, styles 1 to 3 are the tower skins.
   bld: new THREE.ShaderMaterial({
     vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, extensions: { derivatives: true }, uniforms: groundMat.uniforms,
-    vertexShader: `varying vec3 vC; varying vec2 vW; varying float vD; void main(){ vC = color; vW = uv; vec4 mv = modelViewMatrix * vec4(position,1.0); vD = -mv.z; gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `uniform vec3 fogColor; uniform float fogDensity; varying vec3 vC; varying vec2 vW; varying float vD;
-      float rule(float p, float s){ float w = fwidth(p); return (1.0 - smoothstep(0.0, w * 1.3 + 0.015, abs(fract(p/s - 0.5) - 0.5) * s)) * (1.0 - smoothstep(0.08, 0.3, w / s)); }
-      void main(){ vec3 c = vC;
-        if (vW.y >= 0.0) { vec2 q = vec2(mod(vW.x, 4.0), mod(vW.y, 3.2)), w = fwidth(vW);
-          vec2 d = min(q - vec2(1.1, 1.0), vec2(2.9, 2.5) - q); float edge = min(d.x, d.y), pane = smoothstep(0.0, 0.05, edge) * (1.0 - smoothstep(0.08, 0.3, max(w.x / 4.0, w.y / 3.2)));
-          float frame = pane * (1.0 - smoothstep(0.04, 0.10 + max(w.x, w.y) * 1.3, edge));
-          c += vec3(0.21, 0.90, 1.0) * (rule(vW.y, 3.2) * 0.16 + pane * 0.035 + frame * 0.22); }
+    vertexShader: `attribute vec3 wall; varying vec3 vC; varying vec3 vW; varying float vD; void main(){ vC = color; vW = wall; vec4 mv = modelViewMatrix * vec4(position,1.0); vD = -mv.z; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform vec3 fogColor; uniform float fogDensity; uniform float t; varying vec3 vC; varying vec3 vW; varying float vD;
+      float rule(float p, float w){ return (1.0 - smoothstep(0.0, w * 1.3 + 0.006, abs(fract(p - 0.5) - 0.5))) * (1.0 - smoothstep(0.08, 0.3, w)); }
+      void main(){ vec3 c = vC; vec2 f = fwidth(vW.xy); vec3 glow = vec3(0.21, 0.90, 1.0);
+        if (vW.y >= 0.0) { vec2 q = fract(vW.xy); float near = 1.0 - smoothstep(0.08, 0.3, max(f.x, f.y)), floors = rule(vW.y, f.y);
+          if (vW.z < 0.5) { c += glow * floors * 0.16;
+            if (vW.x >= 0.0) { vec2 d = min(q - vec2(0.275, 0.31), vec2(0.725, 0.78) - q) * vec2(4.0, 3.2); float e = min(d.x, d.y), pane = smoothstep(0.0, 0.05, e) * near;
+              c += glow * (pane * 0.035 + pane * (1.0 - smoothstep(0.04, 0.10 + max(f.x * 4.0, f.y * 3.2) * 1.3, e)) * 0.22); } }
+          else if (vW.z < 1.5) { float band = smoothstep(0.30, 0.36, q.y) * (1.0 - smoothstep(0.62, 0.68, q.y)), fifth = step(mod(floor(vW.y), 5.0), 0.5); // bands of light
+            c += mix(glow, vec3(0.75, 0.6, 1.0), fifth) * band * (0.10 + 0.22 * fifth) * (1.0 - smoothstep(0.1, 0.5, f.y)) + glow * rule(vW.x, f.x) * 0.08; }
+          else if (vW.z < 2.5) { float a = vW.x * 0.5 + vW.y * 0.25, b = vW.x * 0.5 - vW.y * 0.25, w = f.x * 0.5 + f.y * 0.25; // woven skin
+            c += mix(glow, vec3(0.6, 0.48, 1.0), 0.5) * max(rule(a, w), rule(b, w)) * 0.34 + glow * step(0.82, fract(sin(dot(floor(vec2(a, b)), vec2(12.9898, 78.233))) * 43758.5453)) * 0.09 * near; }
+          else { float lane = floor(vW.x + 0.5), pulse = fract(vW.y * 0.035 - t * 0.09 + fract(sin(lane * 91.7) * 437.5)); // ribs with light climbing them
+            c += vec3(0.36, 1.0, 0.82) * rule(vW.x, f.x) * (0.14 + 0.8 * smoothstep(0.82, 1.0, pulse)) + glow * floors * 0.05; } }
         gl_FragColor = vec4(mix(c, fogColor, 1.0 - exp(-fogDensity*fogDensity*vD*vD)), 1.0); }` }),
+  beacon: lineMat(0xff3b3b, 1),
   edge: new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false })
 };
-function geo(pos, col, uv) {
+function geo(pos, col, wall) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   if (col) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  if (wall) g.setAttribute('wall', new THREE.Float32BufferAttribute(wall, 3));
   return g;
 }
 
@@ -179,47 +189,17 @@ async function loadTile(T) {
   }
 }
 const ROAD = { main: 11, street: 7.5, service: 4 };
-function roadClass(p) {
-  if (p.brunnel === 'tunnel') return null;
-  const c = p.class;
-  if (/^(motorway|trunk|primary|secondary|tertiary)$/.test(c)) return 'main';
-  if (c === 'minor') return 'street';
-  if (c === 'service' || c === 'track') return 'service';
-  if (c === 'path') return 'foot';
-  if (c === 'rail' || c === 'transit') return 'rail';
-  return null;
-}
+const roadClass = ST.roadClass;
 const nameOf = p => p.name_en || p['name:latin'] || p.name || '';
 const V2 = r => r.map(q => new THREE.Vector2(q[0], q[1]));
 
 function prepTile(T, d) {
   const [ox, oz] = frame.tileOrigin(T.tx, T.ty), S = frame.tileM;
   const conv = lay => { const k = S / lay.extent; return p => [ox + p[0] * k, oz + p[1] * k]; };
-  T.chunks = Array.from({ length: CHUNKS * CHUNKS }, (_, i) => {
-    const c = S / CHUNKS; return { b: [], x: ox + (i % CHUNKS + .5) * c, z: oz + (Math.floor(i / CHUNKS) + .5) * c, r: c * .75, group: null }; });
+  // buildings live in the tile's own metres, ox, oz and q turn those into world metres
+  T.look = ST.readTile(d, T.tx, T.ty); T.ox = ox; T.oz = oz; T.q = S / T.look.own;
+  T.chunks = T.look.chunks; T.chunks.forEach((c, i) => { const w = S / CHUNKS; c.x = ox + (i % CHUNKS + .5) * w; c.z = oz + (Math.floor(i / CHUNKS) + .5) * w; c.r = w * .75; c.group = c.detail = null; });
   T.roads = []; T.streets = []; T.pois = []; T.places = []; T.group = new THREE.Group();
-
-  // buildings: sorted into small squares, only squares near the player become geometry
-  if (d.building) {
-    const lay = d.building, E = lay.extent, to = conv(lay);
-    for (const f of lay.features) {
-      if (f.type !== 3 || f.props.hide_3d) continue;
-      for (const poly of L.polygons(f.geom)) {
-        const r = poly[0]; let a = 1e9, b = -1e9, c = 1e9, e = -1e9;
-        for (const q of r) { if (q[0] < a) a = q[0]; if (q[0] > b) b = q[0]; if (q[1] < c) c = q[1]; if (q[1] > e) e = q[1]; }
-        const cx = (a + b) / 2, cy = (c + e) / 2;
-        if (cx < 0 || cy < 0 || cx >= E || cy >= E) continue; // the neighbouring tile owns it
-        const m2 = L.ringArea(r) * (S / E) ** 2;
-        const ht = L.buildingHeight(f.props.render_height, m2, T.tx * E + Math.round(cx), T.ty * E + Math.round(cy), r.length);
-        // an edge lying on the tile's cut line is not a real wall
-        const cut = (p, q) => (p[0] === q[0] && (p[0] < 0 || p[0] > E)) || (p[1] === q[1] && (p[1] < 0 || p[1] > E));
-        const P0 = to([a, c]), P1 = to([b, e]);
-        T.chunks[Math.floor(cy / E * CHUNKS) * CHUNKS + Math.floor(cx / E * CHUNKS)].b.push({
-          rings: poly.map(g => g.map(to)), cuts: poly.map(g => g.map((p, i) => cut(p, g[(i + 1) % g.length]))),
-          h: ht.h, base: f.props.render_min_height || 0, x0: P0[0], z0: P0[1], x1: P1[0], z1: P1[1] });
-      }
-    }
-  }
 
   const areas = (lay, keep, mat, edge, order, y) => {
     if (!lay) return;
@@ -301,33 +281,34 @@ function prepTile(T, d) {
   scene.add(T.group);
 }
 
-const CYAN = new THREE.Color('#36e6ff'), BOT = new THREE.Color('#02080b'), TOP = new THREE.Color('#0b2f3a'), ROOF = new THREE.Color('#08252e');
-function buildChunk(c) {
-  const pos = [], col = [], uv = [], ep = [], ec = [];
-  const put = k => col.push(k.r, k.g, k.b), glow = (f, n) => { for (let i = 0; i < n; i++) ec.push(CYAN.r * f, CYAN.g * f, CYAN.b * f); };
-  for (const b of c.b) {
-    const y0 = b.base, h = Math.max(b.h, y0 + 1);
-    b.rings.forEach((p, ri) => {
-      for (let i = 0; i < p.length; i++) {
-        if (b.cuts[ri][i]) continue;
-        const a = p[i], q = p[(i + 1) % p.length];
-        pos.push(a[0], y0, a[1], q[0], y0, q[1], q[0], h, q[1], a[0], y0, a[1], q[0], h, q[1], a[0], h, a[1]);
-        const w = Math.hypot(q[0] - a[0], q[1] - a[1]); uv.push(0, y0, w, y0, w, h, 0, y0, w, h, 0, h);
-        put(BOT); put(BOT); put(TOP); put(BOT); put(TOP); put(TOP);
-        ep.push(a[0], h, a[1], q[0], h, q[1]); glow(1, 2);
-        ep.push(a[0], y0 + .1, a[1], q[0], y0 + .1, q[1]); glow(.25, 2);
-        ep.push(a[0], y0, a[1], a[0], h, a[1]); glow(.1, 1); glow(.7, 1);
-      }
-    });
-    const pts = b.rings.flat();
-    for (const t of THREE.ShapeUtils.triangulateShape(V2(b.rings[0]), b.rings.slice(1).map(V2))) for (const k of t) { pos.push(pts[k][0], h, pts[k][1]); uv.push(0, -1); put(ROOF); }
+const triangulate = rings => THREE.ShapeUtils.triangulateShape(V2(rings[0]), rings.slice(1).map(V2));
+let adMat = null;
+function adMaterial() { // painted once, the first time a city comes near
+  if (!adMat) { const tex = new THREE.CanvasTexture(SpyAds.paint(document.createElement('canvas'))); tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy()); adMat = new THREE.MeshBasicMaterial({ map: tex }); }
+  return adMat;
+}
+function toGroup(T, o) {
+  const g = new THREE.Group(); g.position.set(T.ox, 0, T.oz); g.scale.set(T.q, 1, T.q);
+  if (o.pos.length) g.add(new THREE.Mesh(geo(o.pos, o.col, o.wall), MAT.bld));
+  if (o.ep.length) g.add(new THREE.LineSegments(geo(o.ep, o.ec), MAT.edge));
+  if (o.bp.length) g.add(new THREE.LineSegments(geo(o.bp), MAT.beacon));
+  if (o.ads.length) {
+    const pos = [], uv = [], N = SpyAds.SIZE;
+    for (const a of o.ads) { const c = SpyAds.cell(SpyAds.pick(a.slot), a.tall), u0 = (c.x + 2) / N, u1 = (c.x + c.w - 2) / N, v1 = 1 - (c.y + 2) / N, v0 = 1 - (c.y + c.h - 2) / N, [tl, tr, br, bl] = a.quad;
+      pos.push(...tl, ...bl, ...br, ...tl, ...br, ...tr); uv.push(u0, v1, u0, v0, u1, v0, u0, v1, u1, v0, u1, v1); }
+    const m = geo(pos); m.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.add(new THREE.Mesh(m, adMaterial()));
   }
-  c.group = new THREE.Group();
-  if (pos.length) c.group.add(new THREE.Mesh(geo(pos, col, uv), MAT.bld), new THREE.LineSegments(geo(ep, ec), MAT.edge));
-  scene.add(c.group);
+  scene.add(g); return g;
+}
+let slowest = 0;
+function buildChunk(T, c, near) {
+  const t = performance.now(), o = ST.makeOut();
+  if (near) { ST.detail(T.look, c, o); c.detail = toGroup(T, o); c.ads = o.ads.length; c.doors = o.doors; }
+  else { for (const b of c.list) ST.shell(T.look, b, o, triangulate); c.group = toGroup(T, o); c.sum = o.pos.length + ':' + o.ep.length + ':' + o.pos.reduce((s, v) => s + v, 0).toFixed(3); }
+  slowest = Math.max(slowest, performance.now() - t);
 }
 function drop(group) { if (!group) return; scene.remove(group); group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
-function dropTile(T) { if (T.ctl) T.ctl.abort(); drop(T.group); if (T.chunks) for (const c of T.chunks) drop(c.group); tiles.delete(T.key); }
+function dropTile(T) { if (T.ctl) T.ctl.abort(); drop(T.group); if (T.chunks) for (const c of T.chunks) { drop(c.group); drop(c.detail); } tiles.delete(T.key); }
 function clearWorld() { epoch++; for (const T of [...tiles.values()]) dropTile(T); for (const k of [...labelEls.keys()]) killLabel(k); }
 
 function streamTiles(now) {
@@ -346,14 +327,16 @@ function streamChunks() { // nearest first, a few milliseconds per frame so turn
     if (T.state !== 'ready') continue;
     for (const c of T.chunks) {
       const d = Math.hypot(c.x - shown.x, c.z - shown.z) - c.r;
-      if (!c.group) { if (d < VIEW_R && c.b.length) want.push([d, c]); }
+      if (!c.group) { if (d < VIEW_R && c.list.length) want.push([d, T, c, false]); }
       else if (d > KEEP_R) { drop(c.group); c.group = null; }
-      else built += c.b.length;
+      else built += c.list.length;
+      if (!c.detail) { if (d < DETAIL_R && (c.list.length || c.slots.length)) want.push([d + 60, T, c, true]); } // doors come after the walls
+      else if (d > DETAIL_R + 90) { drop(c.detail); c.detail = null; }
     }
   }
   want.sort((a, b) => a[0] - b[0]);
   const t = performance.now();
-  while (want.length && performance.now() - t < 8) buildChunk(want.shift()[1]);
+  while (want.length && performance.now() - t < 8) buildChunk(...want.shift().slice(1));
   pending = want.length;
 }
 
@@ -361,24 +344,21 @@ function streamChunks() { // nearest first, a few milliseconds per frame so turn
 // Then the view moves to the nearest street, where there is something to see. ----------
 const CLEAR = 4; // metres of space wanted in front of a wall
 function buildingAt(x, z) {
-  for (const T of tiles.values()) if (T.state === 'ready') for (const c of T.chunks) {
-    if (Math.hypot(c.x - x, c.z - z) > c.r + 300) continue;
-    for (const b of c.b) if (b.base < EYE_H && x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1 && L.inRing(b.rings[0], x, z) && !b.rings.slice(1).some(h => L.inRing(h, x, z))) return b;
-  }
+  for (const T of tiles.values()) if (T.state === 'ready') { const b = ST.at(T.look, (x - T.ox) / T.q, (z - T.oz) / T.q, EYE_H); if (b) return b; }
   return null;
 }
-function wallDist(x, z, far) {
+function wallDist(wx, wz, far) {
   let m = far * far;
-  for (const T of tiles.values()) if (T.state === 'ready') for (const c of T.chunks) {
-    if (Math.hypot(c.x - x, c.z - z) > c.r + 300) continue;
-    for (const b of c.b) {
-      if (b.base >= EYE_H || x < b.x0 - far || x > b.x1 + far || z < b.z0 - far || z > b.z1 + far) continue;
+  for (const T of tiles.values()) if (T.state === 'ready') { const x = (wx - T.ox) / T.q, z = (wz - T.oz) / T.q; for (const c of T.chunks) {
+    if (x < c.x0 - far || x > c.x1 + far || z < c.z0 - far || z > c.z1 + far) continue;
+    for (const b of c.list) {
+      if (b.y0 >= EYE_H || x < b.x0 - far || x > b.x1 + far || z < b.z0 - far || z > b.z1 + far) continue;
       for (const p of b.rings) for (let i = 0; i < p.length; i++) {
         const a = p[i], q = p[(i + 1) % p.length], dx = q[0] - a[0], dz = q[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
         m = Math.min(m, (a[0] + dx * t - x) ** 2 + (a[1] + dz * t - z) ** 2);
       }
     }
-  }
+  } }
   return Math.sqrt(m);
 }
 function outside(x, z) {
@@ -408,6 +388,21 @@ const marker = new THREE.Group(); marker.visible = false; scene.add(marker);
   const ring = new THREE.Mesh(new THREE.RingGeometry(3.2, 4, 40), new THREE.MeshBasicMaterial({ color: 0x3bff8a, transparent: true, opacity: .9, side: THREE.DoubleSide, depthTest: false }));
   const s = new THREE.Shape(); s.moveTo(0, 9); s.lineTo(3, 4.6); s.lineTo(-3, 4.6);
   const tip = new THREE.Mesh(new THREE.ShapeGeometry(s), ring.material); ring.rotation.x = tip.rotation.x = -Math.PI / 2; marker.add(ring, tip);
+}
+
+// ---------- NUA, passing through. Cities only, now and then, never the same twice. ----------
+const drone = makeDrone(THREE); scene.add(drone.group); let droneAt = 0;
+const inCity = () => [...tiles.values()].some(T => T.state === 'ready' && T.chunks.some(c => c.city && Math.hypot(c.x - shown.x, c.z - shown.z) < c.r + 40));
+function sendDrone(now) { // hangs above nearby streets, in plain sight, starting where the player is looking
+  const sx = -Math.sin(yaw), sz = -Math.cos(yaw), ahead = [], around = [], pickOne = a => a[Math.floor(Math.random() * a.length)];
+  const clear = (x, y, z) => { for (const T of tiles.values()) if (T.state === 'ready') for (let i = 1; i <= 12; i++) { const k = i / 12; if (ST.at(T.look, (shown.x + (x - shown.x) * k - T.ox) / T.q, (shown.z + (z - shown.z) * k - T.oz) / T.q, EYE_H + (y - EYE_H) * k)) return false; } return true; };
+  for (const T of tiles.values()) if (T.state === 'ready') for (const p of T.roads) for (let i = 0; i < p.length - 1; i++) for (const t of [.2, .5, .8]) {
+    const x = p[i][0] + (p[i + 1][0] - p[i][0]) * t, z = p[i][1] + (p[i + 1][1] - p[i][1]) * t, dx = x - shown.x, dz = z - shown.z, d = Math.hypot(dx, dz);
+    if (d < 12 || d > 45) continue;
+    const y = 4 + Math.random() * Math.min(9, d * .35); if (clear(x, y, z)) ((dx * sx + dz * sz) / d > .965 ? ahead : around).push([x, y, z]); }
+  if (ahead.length + around.length < 3) return false;
+  const stops = []; for (let i = 0; i < 8; i++) { const a = i < 5 && ahead.length ? ahead : around.length ? around : ahead; stops.push(pickOne(a)); }
+  drone.start(stops, now); return true;
 }
 
 // ---------- labels ----------
@@ -520,7 +515,7 @@ function goDemo(lat, lon, hdg) {
 function off() {
   setMode('off'); stopWatch(); removeEventListener('deviceorientationabsolute', onSensor); removeEventListener('deviceorientation', onSensor);
   if (lock) { lock.release().catch(() => {}); lock = null; }
-  clearWorld(); gps.reset(); heading.reset();
+  clearWorld(); gps.reset(); heading.reset(); drone.stop(); drone.group.position.set(0, 0, 0); droneAt = 0;
   frame = me = target = accuracy = compassAcc = null; shown = { x: 0, z: 0 }; look = { yaw: 0, pitch: 0 }; cellKey = gpsErr = ''; sensorAt = nudge = 0;
   pending = built = 0; placed = sensorOn = absSeen = walking = movedOut = netBad = motionDenied = false;
   cellLine.visible = marker.visible = false; const a = cellLine.geometry.attributes.position; a.array.fill(0); a.needsUpdate = true;
@@ -594,6 +589,9 @@ function loop(now) {
     sky.position.copy(camera.position); ground.position.set(Math.round(shown.x / 100) * 100, 0, Math.round(shown.z / 100) * 100);
     if (tick) { streamTiles(now); chooseLabels(); updateCell(); }
     streamChunks();
+    groundMat.uniforms.t.value = now / 1000 % 3600; MAT.beacon.opacity = now % 1600 < 800 ? 1 : .15;
+    if (tick && !drone.active) { if (!inCity()) droneAt = 0; else if (!droneAt) droneAt = now + 12000; else if (now > droneAt && sendDrone(now)) droneAt = now + 45000 + Math.random() * 75000; }
+    drone.update(now, dt);
     renderer.render(scene, camera); drawLabels(innerWidth, innerHeight);
     hdgNow = ((-yaw / RAD) % 360 + 360) % 360; $('strip').style.transform = `translateX(${(100 - 400 - hdgNow / 360 * 400 - 12.5).toFixed(1)}px)`;
   } else if (tick) renderer.render(scene, camera);
@@ -603,7 +601,9 @@ requestAnimationFrame(loop);
 
 // test hooks, only with ?test in the address
 if (new URLSearchParams(location.search).has('test')) window.__t = {
-  camera, buildingAt, wallDist, frame: () => frame,
+  camera, buildingAt, wallDist, frame: () => frame, sendDrone: () => sendDrone(performance.now()), drone, turn: h => { look.yaw = -h * RAD; },
+  sums: () => Object.fromEntries([...tiles.values()].flatMap(T => (T.chunks || []).map((c, i) => [T.key + '/' + i, c.sum, c.group]).filter(c => c[2]).map(c => c.slice(0, 2)))),
+  seen: () => { let doors = 0, ads = 0, city = 0; for (const T of tiles.values()) for (const c of T.chunks || []) { if (c.detail) { doors += c.doors; ads += c.ads; } if (c.city) city++; } return { doors, ads, city, slowestMs: Math.round(slowest) }; },
   state: () => ({ mode, view, me: me && { ...me }, shown: { ...shown }, hdg: hdgNow, built, pending, sensorOn, movedOut, tiles: [...tiles.values()].map(T => T.key + ' ' + T.state), info: { ...renderer.info.render }, mem: { ...renderer.info.memory } })
 };
 })();

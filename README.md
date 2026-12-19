@@ -1,6 +1,6 @@
 # SpyGameCity
 
-Wireframe views of real places, a prototype for a spy game.
+Wireframe views of real places, a prototype for a spy game. Streets and footprints are real, everything above the ground is invented. All advertisers shown are fictional.
 
 - `live.html`: the live field view. Draws the streets and buildings around the phone and turns with it. Works anywhere. Needs https, GPS and motion sensors, or use a demo walk.
 - `index.html`: the first test city, downtown DeWitt only.
