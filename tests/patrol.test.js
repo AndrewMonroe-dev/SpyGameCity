@@ -40,3 +40,11 @@ test('the street network is worked out in small slices', async () => {
   for (const [k, T] of Object.entries(await load())) { if (k === 'dewitt') continue; let n = 0, worst = 0, all = 0, done = false; while (!done) { const t = performance.now(); done = R.ready(T, 4); const ms = performance.now() - t; worst = Math.max(worst, ms); all += ms; n++; }
     let slow = 0; T.chunks.forEach((_, i) => { for (let w = 0; w < R.PER; w++) { const t = performance.now(); R.route(T, i, w); slow = Math.max(slow, performance.now() - t); } }); console.log(k, 'network', Math.round(all), 'ms in', n, 'slices, worst', worst.toFixed(1), 'ms, slowest route', slow.toFixed(1), 'ms'); assert.ok(worst < 30); assert.ok(slow < 30); }
 });
+test('being scanned yourself is rare, and rolled once per stop', async () => {
+  let hits = 0; for (let i = 0; i < 100000; i++) hits += R.reads((i + 0.5) / 100000); assert.equal(hits, 100); // 0.1%
+  assert.ok(R.couldRead(0, 24) && !R.couldRead(0, 24.1) && !R.couldRead(0.5, 5) && !R.couldRead(-1, 5));
+  const r = routes((await tiles).chicago)[0], seen = new Map(); let last = null, stops = 0;
+  for (let t = 0; t < r.time * 3; t += 0.1) { const s = R.state(r, NOW + t), k = R.stop(r, NOW + t, s.leg); if (k !== last) { assert.ok(!seen.has(k)); seen.set(k, 1); stops++; last = k; } }
+  assert.ok(Math.abs(stops - r.legs.length * 3) <= 1, stops + ' stops'); // every stop has its own number, lap after lap
+  for (const pos of [[10, 6, 0], [0, 5, 0]]) { const m = R.playerMark({ x: 0, z: 0 }, pos); assert.ok([...m.c, ...m.a, ...m.b].every(Number.isFinite)); assert.ok(Math.hypot(m.c[0], m.c[2]) < 1); }
+});

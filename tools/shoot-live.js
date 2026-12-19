@@ -20,11 +20,11 @@ function truth(hdg, b, g) {
   const URL0 = `http://127.0.0.1:${srv.address().port}/live.html?test`;
   const br = await chromium.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const errs = []; let home = null;
-  const open = async (opt, init) => {
+  const hosts = new Set(), open = async (opt, init, extra) => {
     const ctx = await br.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, ...opt }), p = await ctx.newPage();
     if (init) await p.addInitScript(init);
     p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
-    await p.goto(URL0); return p;
+    p.on('request', q => { if (/^http/.test(q.url())) hosts.add(new URL(q.url()).hostname); }); await p.goto(URL0 + (extra || '')); return p;
   };
   const st = p => p.evaluate(() => window.__t.state());
   const until = (p, fn, arg, ms) => p.waitForFunction(fn, arg, { timeout: ms || 20000 }).then(() => true, () => false);
@@ -57,6 +57,19 @@ function truth(hdg, b, g) {
       ok('OFF wipes position and map', z.me === null && z.tiles.length === 0 && z.shown.x === 0 && z.mode === 'off', JSON.stringify(z.mem));
     }
     await p.context().close();
+
+    // being scanned: the switch takes every chance, so walk behind a drone until it stops
+    p = await open({}, null, '=scan'); await p.click('text=CHICAGO'); await settled(p); await until(p, () => window.__t.flying().length > 3);
+    const trail = await p.evaluate(() => new Promise(done => { const t = window.__t, path = [], end = performance.now() + 90000; let id = null;
+      (function go() { const f = id ? t.flying().find(f => f.id === id) : t.flying()[0]; if (f) { id = f.id; path.push(f.pos); if (!t.reading()) { const b = path.find(q => Math.hypot(q[0] - f.pos[0], q[2] - f.pos[2]) < 9); t.put(b[0], b[2]); } }
+        const r = t.reading(); if (r) { const w = t.flying().find(f => f.id === r); if (w) { t.face(w.pos); return done({ d: w.d, looking: w.looking }); } } performance.now() < end ? setTimeout(go, 50) : done(null); })(); }));
+    ok('a drone scans the player', trail && trail.looking === 'player' && trail.d <= 24, JSON.stringify(trail));
+    const box = () => p.evaluate(() => { const e = document.getElementById('read'); return e.style.display === 'block' ? e.textContent : ''; });
+    ok('the alert shows', await box() === 'NUA SCAN // YOU HAVE BEEN READ', await box()); await frames(p, 8); await p.screenshot({ path: path.join(OUT, 'chicago-player-scan.png') });
+    ok('then the result', await until(p, () => /NOTHING ILLICIT FOUND/.test(document.getElementById('read').textContent) && !window.__t.reading(), null, 10000)); await p.screenshot({ path: path.join(OUT, 'chicago-player-result.png') });
+    ok('then it goes away', await until(p, () => document.getElementById('read').style.display === 'none' || window.__t.reading(), null, 15000));
+    ok('nothing stored by a scan', await p.evaluate(() => localStorage.length + sessionStorage.length + document.cookie.length) === 0);
+    await p.click('#bOff'); ok('OFF clears every trace of a scan', await box() === '' && await p.evaluate(() => !window.__t.reading() && window.__t.traces() === 0)); await p.context().close();
 
     // live, like an iPhone: alpha has a random zero, the compass gives north
     p = await open({ geolocation: { latitude: 42.8424, longitude: -84.56885, accuracy: 6 }, permissions: ['geolocation'] }, () => {
@@ -92,6 +105,7 @@ function truth(hdg, b, g) {
     p = await open(); await p.route('**/planet**', r => r.abort()); await p.click('text=DEWITT');
     ok('says when the map server is down', await until(p, () => /LOST/.test(document.getElementById('link').textContent)));
     await p.unroute('**/planet**'); await settled(p); ok('recovers when the map server comes back', true);
+    const other = [...hosts].filter(h => h !== new URL(URL0).hostname && !/(^|\.)openfreemap\.org$/.test(h)); ok('talks only to the page and the map server', other.length === 0, [...hosts].join(', '));
     const bad = errs.filter(e => !/ERR_FAILED/.test(e)); ok('no page errors', bad.length === 0, bad.join(' | '));
   } catch (e) { ok('run finished', false, e.stack); console.log('page errors:', errs); }
   await br.close(); srv.close(); console.log(checks.filter(Boolean).length + ' of ' + checks.length); process.exit(checks.every(Boolean) ? 0 : 1);

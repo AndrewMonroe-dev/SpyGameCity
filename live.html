@@ -44,6 +44,9 @@
   .compass::after { content:""; position:absolute; left:50%; bottom:0; width:0; height:0; border:4px solid transparent; border-bottom-color:var(--cy); transform:translateX(-50%); }
   #note { position:fixed; left:50%; top:calc(116px + env(safe-area-inset-top)); transform:translateX(-50%); width:max-content; max-width:86vw; padding:6px 12px; border:1px solid rgba(255,176,32,.6);
     background:rgba(16,10,0,.8); color:var(--amb); font-size:11px; letter-spacing:.08em; text-align:center; display:none; pointer-events:none; }
+  #read { position:fixed; left:50%; top:calc(190px + env(safe-area-inset-top)); transform:translateX(-50%); width:max-content; max-width:86vw; padding:9px 14px; border:1px solid var(--red);
+    background:rgba(20,2,4,.85); color:#fff; font-size:13px; letter-spacing:.1em; line-height:1.6; text-align:center; text-shadow:0 0 8px var(--red); display:none; pointer-events:none; }
+  #read span { font-size:11px; color:var(--tx); text-shadow:none; }
   #start { position:fixed; inset:0; display:flex; flex-direction:column; justify-content:center; gap:10px; padding:24px max(24px, calc(50vw - 190px)); background:rgba(2,4,7,.92); overflow:auto; }
   #start h1 { margin:0; font-size:20px; letter-spacing:.2em; color:var(--cy); text-shadow:0 0 10px rgba(54,230,255,.6); }
   #start p { margin:0 0 6px; font-size:12px; line-height:1.55; }
@@ -63,6 +66,7 @@
 <div class="hud tr"><span class="dot wait" id="dot"></span><span id="link">STANDBY</span><br><span id="clock" class="dim">--:--:--</span><br><span id="acc" class="dim"></span></div>
 <div class="compass"><div class="strip" id="strip"></div></div>
 <div id="note"></div>
+<div id="read" role="alert"></div>
 <div class="fps" id="fps"></div>
 <div class="attr"><a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">&copy; OpenMapTiles</a><br>Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div>
 <div class="bar">
@@ -402,14 +406,36 @@ function findPatrols() { // a few milliseconds of work per frame, nearest block 
   patrols = list; if (!job) return;
   const t = performance.now(); if (job.T.graph) LivePatrol.route(job.T, job.i, job.w); else LivePatrol.ready(job.T, 4); patrolMs = Math.max(patrolMs, performance.now() - t);
 }
+function sight(p) { // is there a clear line from the player's eye
+  for (const T of tiles.values()) if (T.state === 'ready') for (let i = 1; i < 40; i++) if (ST.at(T.look, (shown.x + (p[0] - shown.x) * i / 40 - T.ox) / T.q, (shown.z + (p[2] - shown.z) * i / 40 - T.oz) / T.q, EYE_H + (p[1] - EYE_H) * i / 40)) return false;
+  return true;
+}
+// ---------- being scanned yourself. Rolled and kept on this phone, nothing is sent ----------
+const always = new URLSearchParams(location.search).get('test') === 'scan'; // live.html?test=scan: every chance is taken
+const rolled = new Map(); let reading = null, readUntil = 0; // rolled: the last stop each drone has rolled for
+function readPlayer(f, now) { // true while this drone is looking at the player
+  const key = LivePatrol.stop(f.r, now, f.s.leg); if (reading && reading.id === f.r.id) return reading.key === key && f.s.scan >= 0;
+  if (reading || rolled.get(f.r.id) === key || !LivePatrol.couldRead(f.s.scan, Math.hypot(f.d, f.pos[1] - EYE_H)) || !sight(f.pos)) return false;
+  rolled.set(f.r.id, key); if (!always && !LivePatrol.reads(Math.random())) return false;
+  reading = { id: f.r.id, key }; readUntil = 0; $('read').textContent = 'NUA SCAN // YOU HAVE BEEN READ'; $('read').style.display = 'block'; return true;
+}
+function readDone(now) {
+  reading = null; readUntil = now + 5;
+  // LATER: carried items come in here. Anything illicit is logged by NUA and reported to the authorities at once.
+  const illicit = [];
+  const r = document.createElement('span'); r.textContent = illicit.length ? 'ILLICIT ITEMS LOGGED AND REPORTED' : 'NOTHING ILLICIT FOUND'; $('read').append(document.createElement('br'), r);
+}
+function readClear() { reading = null; readUntil = 0; rolled.clear(); $('read').style.display = 'none'; $('read').textContent = ''; }
 let flying = [];
 function moveDrones() {
-  const now = clock(); flying = [];
+  const now = clock(); flying = []; let busy = false;
   for (const [T, r] of patrols) { const s = LivePatrol.state(r, now), x = T.ox + s.x * T.q, z = T.oz + s.z * T.q, d = Math.hypot(x - shown.x, z - shown.z); if (d < SEE_R) flying.push({ T, r, s, d, pos: [x, s.y, z] }); }
   flying.sort((a, b) => a.d - b.d); flying.length = Math.min(flying.length, drones.length);
   drones.forEach((D, i) => { const f = flying[i]; if (!f) return D.hide(); let m = null;
-    if (f.s.scan >= 0 && f.d < DETAIL_R) { const k = LivePatrol.target(f.r, f.s.leg), q = f.T.q; m = { c: [f.T.ox + k.c[0] * q, k.c[1], f.T.oz + k.c[2] * q], a: k.a, b: k.b }; f.looking = k.kind; }
+    if (readPlayer(f, now)) { busy = true; m = LivePatrol.playerMark(shown, f.pos); f.looking = 'player'; }
+    else if (f.s.scan >= 0 && f.d < DETAIL_R) { const k = LivePatrol.target(f.r, f.s.leg), q = f.T.q; m = { c: [f.T.ox + k.c[0] * q, k.c[1], f.T.oz + k.c[2] * q], a: k.a, b: k.b }; f.looking = k.kind; }
     D.draw(f.pos, now + f.r.seed * 50, f.s.scan, m); });
+  if (reading && !busy) readDone(now); else if (readUntil && now > readUntil) { readUntil = 0; $('read').style.display = 'none'; }
 }
 
 // ---------- labels ----------
@@ -522,7 +548,7 @@ function goDemo(lat, lon, hdg) {
 function off() {
   setMode('off'); stopWatch(); removeEventListener('deviceorientationabsolute', onSensor); removeEventListener('deviceorientation', onSensor);
   if (lock) { lock.release().catch(() => {}); lock = null; }
-  clearWorld(); gps.reset(); heading.reset(); patrols = []; flying = []; for (const d of drones) d.hide();
+  clearWorld(); gps.reset(); heading.reset(); patrols = []; flying = []; readClear(); for (const d of drones) d.hide();
   frame = me = target = accuracy = compassAcc = null; shown = { x: 0, z: 0 }; look = { yaw: 0, pitch: 0 }; cellKey = gpsErr = ''; sensorAt = nudge = 0;
   pending = built = 0; placed = sensorOn = absSeen = walking = movedOut = netBad = motionDenied = false;
   cellLine.visible = marker.visible = false; const a = cellLine.geometry.attributes.position; a.array.fill(0); a.needsUpdate = true;
@@ -607,7 +633,7 @@ requestAnimationFrame(loop);
 
 // test hooks, only with ?test in the address
 if (new URLSearchParams(location.search).has('test')) window.__t = {
-  camera, buildingAt, wallDist, frame: () => frame, flying: () => flying.map(f => ({ id: f.r.id, d: f.d, pos: f.pos, looking: f.looking || null, inside: !!buildingAt(f.pos[0], f.pos[2]) && !!ST.at(f.T.look, f.s.x, f.s.z, f.s.y) })), patrolMs: () => Math.round(patrolMs), face: p => { look.yaw = Math.atan2(-(p[0] - shown.x), -(p[2] - shown.z)); look.pitch = Math.atan2(p[1] - EYE_H, Math.hypot(p[0] - shown.x, p[2] - shown.z)); }, sight: p => { for (const T of tiles.values()) if (T.state === "ready") for (let i = 1; i < 40; i++) if (ST.at(T.look, (shown.x + (p[0] - shown.x) * i / 40 - T.ox) / T.q, (shown.z + (p[2] - shown.z) * i / 40 - T.oz) / T.q, EYE_H + (p[1] - EYE_H) * i / 40)) return false; return true; }, turn: h => { look.yaw = -h * RAD; },
+  camera, buildingAt, wallDist, frame: () => frame, flying: () => flying.map(f => ({ id: f.r.id, d: f.d, pos: f.pos, looking: f.looking || null, inside: !!buildingAt(f.pos[0], f.pos[2]) && !!ST.at(f.T.look, f.s.x, f.s.z, f.s.y) })), patrolMs: () => Math.round(patrolMs), face: p => { look.yaw = Math.atan2(-(p[0] - shown.x), -(p[2] - shown.z)); look.pitch = Math.atan2(p[1] - EYE_H, Math.hypot(p[0] - shown.x, p[2] - shown.z)); }, sight, put: (x, z) => { me = { x, z }; shown.x = x; shown.z = z; }, reading: () => reading && reading.id, traces: () => rolled.size, turn: h => { look.yaw = -h * RAD; },
   sums: () => Object.fromEntries([...tiles.values()].flatMap(T => (T.chunks || []).map((c, i) => [T.key + '/' + i, c.sum, c.group]).filter(c => c[2]).map(c => c.slice(0, 2)))),
   seen: () => { let doors = 0, ads = 0, city = 0; for (const T of tiles.values()) for (const c of T.chunks || []) { if (c.detail) { doors += c.doors; ads += c.ads; } if (c.city) city++; } return { doors, ads, city, slowestMs: Math.round(slowest) }; },
   state: () => ({ mode, view, me: me && { ...me }, shown: { ...shown }, hdg: hdgNow, built, pending, sensorOn, movedOut, tiles: [...tiles.values()].map(T => T.key + ' ' + T.state), info: { ...renderer.info.render }, mem: { ...renderer.info.memory } })

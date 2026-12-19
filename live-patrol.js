@@ -116,5 +116,16 @@ function target(R, i) {
   const names = Object.keys(kinds).sort(), pickable = names.length > 1 && h(0) > 0.15 ? names.filter(n => n !== 'road') : names, list = kinds[pickable[Math.floor(h(1) * pickable.length)]];
   return (g.mark = list[Math.floor(h(2) * list.length)]);
 }
-return { ready, route, state, target, PER, SPEED };
+// ---------- now and then it looks at the player instead ----------
+// One roll per stop, on the player's own phone. Rare on purpose: about once in 18 hours on the street
+// in Chicago, 36 in Tokyo. Everyone else sees the drone scan its usual target.
+const CHANCE = 0.001, REACH = 24, EARLY = 0.15; // EARLY: the roll comes as the stop begins, so the sweep is seen whole
+const stop = (R, now, leg) => Math.floor((now + R.phase) / R.time) * 1000 + leg; // a number for this one stop
+const couldRead = (scan, dist) => scan >= 0 && scan < EARLY && dist <= REACH;
+const reads = roll => roll < CHANCE;
+function playerMark(p, pos) { // head to toe, just in front of the player on the drone's side
+  const dx = pos[0] - p.x, dz = pos[2] - p.z, l = hyp(dx, dz), u = l > 0.01 ? [dx / l, dz / l] : [0, -1];
+  return { c: [p.x + u[0] * 0.6, 1, p.z + u[1] * 0.6], a: [-u[1] * 0.55, 0, u[0] * 0.55], b: [0, 0.95, 0] };
+}
+return { ready, route, state, target, stop, couldRead, reads, playerMark, PER, SPEED, CHANCE, REACH };
 });
