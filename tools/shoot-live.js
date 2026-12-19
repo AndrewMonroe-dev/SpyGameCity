@@ -1,0 +1,86 @@
+// Drives live.html in headless Edge: demo places, then fake phone sensors and fake GPS.
+// node tools/shoot-live.js      pictures go to shots/live
+const http = require('http'), fs = require('fs'), path = require('path');
+const { chromium } = require('C:/Dev/AccountAtlas/node_modules/playwright-core');
+const ROOT = path.join(__dirname, '..'), OUT = path.join(ROOT, 'shots', 'live'); fs.mkdirSync(OUT, { recursive: true });
+const TYPE = { '.html': 'text/html', '.js': 'text/javascript' };
+const srv = http.createServer((q, r) => {
+  const p = path.join(ROOT, decodeURIComponent(q.url.split('?')[0]));
+  if (!p.startsWith(ROOT) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { r.writeHead(204); return r.end(); }
+  r.writeHead(200, { 'content-type': TYPE[path.extname(p)] || 'application/octet-stream' }); fs.createReadStream(p).pipe(r);
+});
+const RAD = Math.PI / 180, checks = [], ok = (n, c, d) => { checks.push(!!c); console.log(c ? 'PASS' : 'FAIL', n, d === undefined ? '' : d); };
+// Independent answer: where the back camera points, straight from the W3C rotation Rz(a)Rx(b)Ry(g), as east, north, up
+function truth(hdg, b, g) {
+  const a = -hdg * RAD, B = b * RAD, G = g * RAD, x0 = -Math.sin(G), z0 = -Math.cos(G), y1 = -Math.sin(B) * z0, z1 = Math.cos(B) * z0;
+  return [x0 * Math.cos(a) - y1 * Math.sin(a), x0 * Math.sin(a) + y1 * Math.cos(a), z1];
+}
+(async () => {
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const URL0 = `http://127.0.0.1:${srv.address().port}/live.html?test`;
+  const br = await chromium.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const errs = [];
+  const open = async (opt, init) => {
+    const ctx = await br.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, ...opt }), p = await ctx.newPage();
+    if (init) await p.addInitScript(init);
+    p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+    await p.goto(URL0); return p;
+  };
+  const st = p => p.evaluate(() => window.__t.state());
+  const until = (p, fn, arg, ms) => p.waitForFunction(fn, arg, { timeout: ms || 20000 }).then(() => true, () => false);
+  const settled = p => p.waitForFunction(() => { const s = window.__t.state(); return s.built > 0 && s.pending === 0 && s.tiles.every(t => t.endsWith('ready')) && /UPLINK/.test(document.getElementById('link').textContent); }, null, { timeout: 60000 });
+  const frames = (p, n) => p.evaluate(n => new Promise(r => { const f = () => n-- > 0 ? requestAnimationFrame(f) : r(); f(); }), n);
+  const shot = async (p, n) => { await frames(p, 12); await p.screenshot({ path: path.join(OUT, n + '.png') }); };
+  try {
+    let p = await open(); await shot(p, '0-start');
+    for (const c of ['DEWITT', 'CHICAGO', 'TOKYO']) {
+      await p.click(`text=${c}`); await settled(p); await shot(p, c.toLowerCase() + '-eye');
+      const s = await st(p); console.log(c, 'structures', s.built, 'triangles', s.info.triangles, 'lines', s.info.lines, 'draw calls', s.info.calls);
+      await p.click('#bHigh'); await shot(p, c.toLowerCase() + '-high'); await p.click('#bEye');
+      if (c === 'DEWITT') {
+        const a = (await st(p)).shown; await p.locator('#bWalk').dispatchEvent('pointerdown');
+        ok('walk moves the view', await until(p, a => { const s = window.__t.state().shown; return Math.hypot(s.x - a.x, s.z - a.z) > 12; }, a));
+        await p.evaluate(() => dispatchEvent(new PointerEvent('pointerup')));
+      }
+      await p.click('#bOff'); const z = await st(p);
+      ok('OFF wipes position and map', z.me === null && z.tiles.length === 0 && z.shown.x === 0 && z.mode === 'off', JSON.stringify(z.mem));
+    }
+    await p.context().close();
+
+    // live, like an iPhone: alpha has a random zero, the compass gives north
+    p = await open({ geolocation: { latitude: 42.8424, longitude: -84.56885, accuracy: 6 }, permissions: ['geolocation'] }, () => {
+      window.fire = (h, b, g, n) => { for (let i = 0; i < (n || 1); i++) { const e = new Event('deviceorientation'); Object.assign(e, { alpha: (((37 - h) % 360) + 360) % 360, beta: b, gamma: g, absolute: false, webkitCompassHeading: h, webkitCompassAccuracy: 12 }); dispatchEvent(e); } };
+      DeviceOrientationEvent.requestPermission = async () => 'granted';
+    });
+    await p.click('#bLive'); await p.waitForFunction(() => window.__t.state().me); await p.evaluate(() => fire(90, 88, 0, 20));
+    ok('asks for north when started upright', await until(p, () => /FLAT/.test(document.getElementById('note').textContent)));
+    await p.evaluate(() => fire(0, 40, 0, 60)); await settled(p);
+    for (const [h, b, g] of [[0, 90, 0], [90, 90, 0], [180, 90, 0], [270, 90, 0], [45, 70, 0], [200, 110, 0], [310, 80, 12], [120, 60, -25]]) {
+      await p.evaluate(([h, b, g]) => fire(h, b, g), [h, b, g]);
+      const t = truth(h, b, g), good = await until(p, t => { const v = new THREE.Vector3(); window.__t.camera.getWorldDirection(v); return v.x * t[0] - v.z * t[1] + v.y * t[2] > Math.cos(1 * Math.PI / 180); }, t, 8000);
+      const d = await p.evaluate(() => { const v = new THREE.Vector3(); window.__t.camera.getWorldDirection(v); return [v.x, -v.z, v.y]; });
+      ok(`phone at heading ${h}, tilt ${b}, roll ${g}`, good, 'off by ' + (Math.acos(Math.min(1, d[0] * t[0] + d[1] * t[1] + d[2] * t[2])) / RAD).toFixed(2) + ' deg');
+    }
+    await p.evaluate(() => fire(200, 92, 0)); await until(p, () => Math.abs(window.__t.state().hdg - 200) < 0.5); await shot(p, 'live-200');
+    const a = (await st(p)).me; await p.context().setGeolocation({ latitude: 42.8424 - 60 / 111195, longitude: -84.56885, accuracy: 5 });
+    ok('moving south moves the player south', await until(p, z => window.__t.state().me.z > z + 5, a.z));
+    // stand inside a real footprint
+    const ins = await p.evaluate(() => { const f = window.__t.frame(); for (let r = 10; r < 200; r += 3) for (let k = 0; k < 24; k++) { const x = r * Math.cos(k), z = r * Math.sin(k); if (window.__t.buildingAt(x, z)) return f.toGeo(x, z); } });
+    await p.context().setGeolocation({ latitude: ins[0] + 0.02, longitude: ins[1], accuracy: 4 });
+    ok('a 2 km jump is followed', await until(p, () => window.__t.state().me.z < -1500));
+    await p.context().setGeolocation({ latitude: ins[0], longitude: ins[1], accuracy: 4 });
+    ok('inside a building: view goes to open street', await until(p, () => { const s = window.__t.state(); return s.movedOut && window.__t.buildingAt(s.me.x, s.me.z) && window.__t.wallDist(s.shown.x, s.shown.z, 4) > 3.5; }, null, 30000)); await shot(p, 'live-moved-to-street');
+    ok('nothing stored on the phone', await p.evaluate(() => localStorage.length + sessionStorage.length + document.cookie.length) === 0);
+    await p.click('#bOff'); const z = await st(p); ok('OFF from live wipes position', z.me === null && z.tiles.length === 0); await p.context().close();
+
+    p = await open({ permissions: [] }); await p.click('#bLive');
+    ok('refused location explains itself', await until(p, () => /blocked/.test(document.getElementById('msg').textContent))); await p.context().close();
+
+    // map server down, then back
+    p = await open(); await p.route('**/planet**', r => r.abort()); await p.click('text=DEWITT');
+    ok('says when the map server is down', await until(p, () => /LOST/.test(document.getElementById('link').textContent)));
+    await p.unroute('**/planet**'); await settled(p); ok('recovers when the map server comes back', true);
+    const bad = errs.filter(e => !/ERR_FAILED/.test(e)); ok('no page errors', bad.length === 0, bad.join(' | '));
+  } catch (e) { ok('run finished', false, e.stack); console.log('page errors:', errs); }
+  await br.close(); srv.close(); console.log(checks.filter(Boolean).length + ' of ' + checks.length); process.exit(checks.every(Boolean) ? 0 : 1);
+})();

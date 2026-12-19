@@ -1,0 +1,612 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#020407">
+<title>SpyGame // Live Field View</title>
+<style>
+  :root { --bg:#020407; --cy:#36e6ff; --cy2:#0a6f80; --red:#ff3b3b; --amb:#ffb020; --tx:#b9d6dd; --grn:#3bff8a; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; height:100%; background:var(--bg); overflow:hidden; color:var(--tx);
+    font-family:Consolas,"SF Mono",Menlo,"Courier New",monospace; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+  #gl { position:fixed; inset:0; width:100%; height:100%; display:block; }
+  .scan { position:fixed; inset:0; pointer-events:none; background:repeating-linear-gradient(0deg, rgba(0,0,0,.22) 0 1px, transparent 1px 3px); }
+  .vig { position:fixed; inset:0; pointer-events:none; background:linear-gradient(rgba(2,4,7,.85), rgba(2,4,7,.6) 90px, transparent 170px), radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(0,0,0,.65) 100%); }
+  .hud { position:fixed; font-size:11px; letter-spacing:.08em; color:var(--cy); text-shadow:0 0 6px rgba(54,230,255,.6); pointer-events:none; line-height:1.45; }
+  .tl { top:calc(10px + env(safe-area-inset-top)); left:12px; }
+  .tr { top:calc(10px + env(safe-area-inset-top)); right:12px; text-align:right; }
+  .tl b { font-size:13px; letter-spacing:.16em; text-transform:uppercase; }
+  .dim { opacity:.6; }
+  .dot { display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--grn); box-shadow:0 0 8px var(--grn); margin-right:6px; vertical-align:1px; }
+  .dot.wait { background:var(--amb); box-shadow:0 0 8px var(--amb); } .dot.bad { background:var(--red); box-shadow:0 0 8px var(--red); }
+  .bar { position:fixed; left:12px; right:12px; bottom:calc(14px + env(safe-area-inset-bottom)); display:flex; gap:8px; }
+  button { border:1px solid var(--cy2); background:rgba(4,40,48,.72); color:var(--cy); font:600 11px Consolas,Menlo,monospace;
+    letter-spacing:.12em; text-align:center; padding:13px 0; border-radius:3px; cursor:pointer;
+    clip-path:polygon(7px 0,100% 0,100% calc(100% - 7px),calc(100% - 7px) 100%,0 100%,0 7px); }
+  .bar button { flex:1; }
+  button.on { background:rgba(54,230,255,.22); border-color:var(--cy); }
+  button.red { color:var(--red); border-color:#7a1f1f; background:rgba(48,6,6,.72); }
+  .attr, .attr a { font-size:9px; color:var(--cy); }
+  .attr { position:fixed; right:12px; bottom:calc(66px + env(safe-area-inset-bottom)); opacity:.6; text-align:right; }
+  .attr a { text-decoration:none; }
+  .fps { position:fixed; left:12px; bottom:calc(66px + env(safe-area-inset-bottom)); font-size:9px; color:var(--cy); opacity:.6; pointer-events:none; }
+  #labels { position:fixed; inset:0; pointer-events:none; overflow:hidden; }
+  .lbl { position:absolute; left:0; top:0; white-space:nowrap; font-size:9px; letter-spacing:.12em; text-transform:uppercase; display:none; max-width:170px; overflow:hidden; text-overflow:ellipsis; }
+  .lbl.st { font-size:10px; color:var(--cy); padding:1px 5px; border:1px solid rgba(54,230,255,.35); background:rgba(2,8,12,.6); text-shadow:0 0 5px rgba(54,230,255,.8); }
+  .lbl.poi { color:var(--amb); text-shadow:0 0 5px rgba(255,176,32,.8), 0 0 2px #000; }
+  .compass { position:fixed; top:calc(84px + env(safe-area-inset-top)); left:50%; transform:translateX(-50%); width:200px; height:22px; overflow:hidden;
+    pointer-events:none; color:var(--cy); font-size:10px; letter-spacing:.1em; text-shadow:0 0 6px rgba(54,230,255,.6);
+    -webkit-mask-image:linear-gradient(90deg,transparent,#000 25%,#000 75%,transparent); mask-image:linear-gradient(90deg,transparent,#000 25%,#000 75%,transparent); }
+  .compass .strip { position:absolute; top:0; left:0; white-space:nowrap; }
+  .compass .strip span { display:inline-block; width:25px; text-align:center; letter-spacing:0; }
+  .compass::after { content:""; position:absolute; left:50%; bottom:0; width:0; height:0; border:4px solid transparent; border-bottom-color:var(--cy); transform:translateX(-50%); }
+  #note { position:fixed; left:50%; top:calc(116px + env(safe-area-inset-top)); transform:translateX(-50%); width:max-content; max-width:86vw; padding:6px 12px; border:1px solid rgba(255,176,32,.6);
+    background:rgba(16,10,0,.8); color:var(--amb); font-size:11px; letter-spacing:.08em; text-align:center; display:none; pointer-events:none; }
+  #start { position:fixed; inset:0; display:flex; flex-direction:column; justify-content:center; gap:10px; padding:24px max(24px, calc(50vw - 190px)); background:rgba(2,4,7,.92); overflow:auto; }
+  #start h1 { margin:0; font-size:20px; letter-spacing:.2em; color:var(--cy); text-shadow:0 0 10px rgba(54,230,255,.6); }
+  #start p { margin:0 0 6px; font-size:12px; line-height:1.55; }
+  #start .go { padding:18px 0; font-size:14px; border-color:var(--cy); background:rgba(54,230,255,.18); }
+  #start .row { display:flex; gap:8px; } #start .row button { flex:1; }
+  #start .sub { margin:10px 0 0; font-size:10px; letter-spacing:.12em; opacity:.7; }
+  #start #msg { color:var(--amb); min-height:1.5em; }
+  .live-only, .demo-only { display:none; } body.live .live-only, body.demo .demo-only { display:block; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="labels"></div>
+<div class="vig"></div><div class="scan"></div>
+
+<div class="hud tl"><b id="place">FIELD</b><br><span class="dim" id="mode">STANDBY</span><br><span class="dim" id="cell"></span></div>
+<div class="hud tr"><span class="dot wait" id="dot"></span><span id="link">STANDBY</span><br><span id="clock" class="dim">--:--:--</span><br><span id="acc" class="dim"></span></div>
+<div class="compass"><div class="strip" id="strip"></div></div>
+<div id="note"></div>
+<div class="fps" id="fps"></div>
+<div class="attr"><a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">&copy; OpenMapTiles</a><br>Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div>
+<div class="bar">
+  <button id="bEye" class="on">EYE</button>
+  <button id="bHigh">HIGH</button>
+  <button id="bAlign" class="live-only">REALIGN</button>
+  <button id="bWalk" class="demo-only">WALK</button>
+  <button id="bOff" class="red">OFF</button>
+</div>
+
+<div id="start">
+  <h1>LIVE FIELD VIEW</h1>
+  <p>Stand outside, hold the phone up and turn around. The streets and buildings around you are drawn in game form.</p>
+  <button class="go" id="bLive">GO LIVE</button>
+  <p>Your exact position stays in this phone's memory and is erased when you press OFF or close the page. To draw the map, the phone asks OpenFreeMap for map squares about 2 km wide, so that service can see your general area.</p>
+  <p><b>Look up from the screen when you walk.</b></p>
+  <p id="msg" role="status"></p>
+  <p class="sub">NO GPS HERE? WALK A REAL PLACE INSTEAD</p>
+  <div class="row"><button data-at="42.84275,-84.56913,180">DEWITT</button><button data-at="41.88265,-87.62770,180">CHICAGO</button><button data-at="35.65945,139.70050,320">TOKYO</button></div>
+</div>
+
+<script src="vendor/three.min.js"></script>
+<script src="live-core.js"></script>
+<script>
+(() => {
+'use strict';
+const L = LiveCore, $ = id => document.getElementById(id), RAD = Math.PI / 180;
+const VIEW_R = 600, KEEP_R = 900, CHUNKS = 8, EYE_H = 1.7;
+
+// ---------- renderer ----------
+const canvas = $('gl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setClearColor(0x020407, 1);
+const scene = new THREE.Scene(), FOG = new THREE.Color(0x020407);
+scene.fog = new THREE.FogExp2(0x020407, 0.0035);
+const camera = new THREE.PerspectiveCamera(65, 1, 0.3, 2600);
+
+// The flat layers never write depth and are drawn in a fixed order, so they cannot flicker
+const ORDER = { sky: -20, ground: -10, park: -9, water: -8, road: -7 };
+const groundMat = new THREE.ShaderMaterial({
+  depthWrite: false, extensions: { derivatives: true },
+  uniforms: { fogColor: { value: FOG }, fogDensity: { value: 0.0035 } },
+  vertexShader: `varying vec2 vP; varying float vD; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vP = w.xz; vec4 mv = viewMatrix * w; vD = -mv.z; gl_Position = projectionMatrix * mv; }`,
+  fragmentShader: `uniform vec3 fogColor; uniform float fogDensity; varying vec2 vP; varying float vD;
+    float grid(vec2 p, float s, float w){ vec2 g = abs(fract(p/s - 0.5) - 0.5) * s; vec2 fw = fwidth(p) * w; vec2 l = 1.0 - smoothstep(vec2(0.0), fw, g); return max(l.x, l.y); }
+    void main(){ vec3 col = vec3(0.012,0.035,0.05) + vec3(0.21,0.90,1.0) * (grid(vP,20.0,1.0)*0.10 + grid(vP,100.0,1.4)*0.2);
+      gl_FragColor = vec4(mix(col, fogColor, 1.0 - exp(-fogDensity*fogDensity*vD*vD)), 1.0); }`
+});
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(5000, 5000), groundMat);
+ground.rotation.x = -Math.PI / 2; ground.renderOrder = ORDER.ground; scene.add(ground);
+const sky = new THREE.Mesh(new THREE.SphereGeometry(2000, 32, 16), new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, depthTest: false,
+  vertexShader: `varying vec3 v; void main(){ v = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+  fragmentShader: `varying vec3 v; void main(){ gl_FragColor = vec4(mix(vec3(0.03,0.16,0.2), vec3(0.008,0.016,0.028), smoothstep(0.0, 0.18, max(normalize(v).y, 0.0))), 1.0); }`
+}));
+sky.renderOrder = ORDER.sky; scene.add(sky);
+const lineMat = (color, opacity) => new THREE.LineBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false });
+const flat = color => new THREE.MeshBasicMaterial({ color, depthWrite: false, side: THREE.DoubleSide });
+const MAT = {
+  park: flat(0x04160f), parkE: lineMat(0x3bff8a, 0.22), water: flat(0x05213a), waterE: lineMat(0x3aa0ff, 0.6), road: flat(0x07202a),
+  main: lineMat(0x36e6ff, 0.9), street: lineMat(0x36e6ff, 0.55), service: lineMat(0x36e6ff, 0.2), foot: lineMat(0x36e6ff, 0.16), rail: lineMat(0xb9d6dd, 0.35), centre: lineMat(0xffb020, 0.45),
+  // walls carry faint floor and window lines so a close wall still reads as a building
+  bld: new THREE.ShaderMaterial({
+    vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, extensions: { derivatives: true }, uniforms: groundMat.uniforms,
+    vertexShader: `varying vec3 vC; varying vec2 vW; varying float vD; void main(){ vC = color; vW = uv; vec4 mv = modelViewMatrix * vec4(position,1.0); vD = -mv.z; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform vec3 fogColor; uniform float fogDensity; varying vec3 vC; varying vec2 vW; varying float vD;
+      float rule(float p, float s){ float w = fwidth(p); return (1.0 - smoothstep(0.0, w * 1.3 + 0.015, abs(fract(p/s - 0.5) - 0.5) * s)) * (1.0 - smoothstep(0.08, 0.3, w / s)); }
+      void main(){ vec3 c = vC;
+        if (vW.y >= 0.0) { vec2 q = vec2(mod(vW.x, 4.0), mod(vW.y, 3.2)), w = fwidth(vW);
+          vec2 d = min(q - vec2(1.1, 1.0), vec2(2.9, 2.5) - q); float edge = min(d.x, d.y), pane = smoothstep(0.0, 0.05, edge) * (1.0 - smoothstep(0.08, 0.3, max(w.x / 4.0, w.y / 3.2)));
+          float frame = pane * (1.0 - smoothstep(0.04, 0.10 + max(w.x, w.y) * 1.3, edge));
+          c += vec3(0.21, 0.90, 1.0) * (rule(vW.y, 3.2) * 0.16 + pane * 0.035 + frame * 0.22); }
+        gl_FragColor = vec4(mix(c, fogColor, 1.0 - exp(-fogDensity*fogDensity*vD*vD)), 1.0); }` }),
+  edge: new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false })
+};
+function geo(pos, col, uv) {
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  if (col) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  return g;
+}
+
+// ---------- world state ----------
+let frame = null;           // metres frame, origin near the player
+let me = null;              // { x, z } where the player is (memory only, wiped by OFF)
+let shown = { x: 0, z: 0 }; // smoothed position the camera uses
+let mode = 'off', view = 'eye', epoch = 0;
+const tiles = new Map();
+
+// ---------- tiles ----------
+const LAYERS = ['building', 'transportation', 'transportation_name', 'water', 'waterway', 'landcover', 'park', 'poi', 'place'];
+let tileUrl = null, urlWait = null, netBad = false;
+function getUrl() {
+  if (tileUrl) return Promise.resolve(tileUrl);
+  return urlWait || (urlWait = fetch('https://tiles.openfreemap.org/planet')
+    .then(r => { if (!r.ok) throw new Error('map index ' + r.status); return r.json(); })
+    .then(j => (tileUrl = j.tiles[0])).finally(() => { urlWait = null; }));
+}
+async function loadTile(T) {
+  const mine = epoch;
+  T.state = 'loading'; T.tries++; T.ctl = new AbortController();
+  try {
+    const u = (await getUrl()).replace('{z}', L.Z).replace('{x}', ((T.tx % L.N) + L.N) % L.N).replace('{y}', T.ty);
+    const r = await fetch(u, { signal: T.ctl.signal });
+    if (!r.ok && r.status !== 404) throw new Error('tile ' + r.status);
+    const buf = r.ok ? new Uint8Array(await r.arrayBuffer()) : new Uint8Array(0);
+    if (mine !== epoch || tiles.get(T.key) !== T) return;
+    prepTile(T, L.decodeTile(buf, LAYERS)); T.state = 'ready'; netBad = false;
+  } catch (e) {
+    if (e.name === 'AbortError' || mine !== epoch) return;
+    console.warn('map tile failed:', e.message);
+    netBad = true; T.state = 'failed'; T.retryAt = performance.now() + Math.min(30000, 1000 * 2 ** T.tries);
+  }
+}
+const ROAD = { main: 11, street: 7.5, service: 4 };
+function roadClass(p) {
+  if (p.brunnel === 'tunnel') return null;
+  const c = p.class;
+  if (/^(motorway|trunk|primary|secondary|tertiary)$/.test(c)) return 'main';
+  if (c === 'minor') return 'street';
+  if (c === 'service' || c === 'track') return 'service';
+  if (c === 'path') return 'foot';
+  if (c === 'rail' || c === 'transit') return 'rail';
+  return null;
+}
+const nameOf = p => p.name_en || p['name:latin'] || p.name || '';
+const V2 = r => r.map(q => new THREE.Vector2(q[0], q[1]));
+
+function prepTile(T, d) {
+  const [ox, oz] = frame.tileOrigin(T.tx, T.ty), S = frame.tileM;
+  const conv = lay => { const k = S / lay.extent; return p => [ox + p[0] * k, oz + p[1] * k]; };
+  T.chunks = Array.from({ length: CHUNKS * CHUNKS }, (_, i) => {
+    const c = S / CHUNKS; return { b: [], x: ox + (i % CHUNKS + .5) * c, z: oz + (Math.floor(i / CHUNKS) + .5) * c, r: c * .75, group: null }; });
+  T.roads = []; T.streets = []; T.pois = []; T.places = []; T.group = new THREE.Group();
+
+  // buildings: sorted into small squares, only squares near the player become geometry
+  if (d.building) {
+    const lay = d.building, E = lay.extent, to = conv(lay);
+    for (const f of lay.features) {
+      if (f.type !== 3 || f.props.hide_3d) continue;
+      for (const poly of L.polygons(f.geom)) {
+        const r = poly[0]; let a = 1e9, b = -1e9, c = 1e9, e = -1e9;
+        for (const q of r) { if (q[0] < a) a = q[0]; if (q[0] > b) b = q[0]; if (q[1] < c) c = q[1]; if (q[1] > e) e = q[1]; }
+        const cx = (a + b) / 2, cy = (c + e) / 2;
+        if (cx < 0 || cy < 0 || cx >= E || cy >= E) continue; // the neighbouring tile owns it
+        const m2 = L.ringArea(r) * (S / E) ** 2;
+        const ht = L.buildingHeight(f.props.render_height, m2, T.tx * E + Math.round(cx), T.ty * E + Math.round(cy), r.length);
+        // an edge lying on the tile's cut line is not a real wall
+        const cut = (p, q) => (p[0] === q[0] && (p[0] < 0 || p[0] > E)) || (p[1] === q[1] && (p[1] < 0 || p[1] > E));
+        const P0 = to([a, c]), P1 = to([b, e]);
+        T.chunks[Math.floor(cy / E * CHUNKS) * CHUNKS + Math.floor(cx / E * CHUNKS)].b.push({
+          rings: poly.map(g => g.map(to)), cuts: poly.map(g => g.map((p, i) => cut(p, g[(i + 1) % g.length]))),
+          h: ht.h, base: f.props.render_min_height || 0, x0: P0[0], z0: P0[1], x1: P1[0], z1: P1[1] });
+      }
+    }
+  }
+
+  const areas = (lay, keep, mat, edge, order, y) => {
+    if (!lay) return;
+    const to = conv(lay), E = lay.extent, fill = [], line = [];
+    for (const f of lay.features) {
+      if (f.type !== 3 || !keep(f.props)) continue;
+      for (const poly of L.polygons(f.geom)) {
+        const pts = poly.flat().map(to);
+        for (const t of THREE.ShapeUtils.triangulateShape(V2(poly[0]), poly.slice(1).map(V2))) for (const k of t) fill.push(pts[k][0], y, pts[k][1]);
+        for (const g of poly) for (let i = 0; i < g.length; i++) {
+          const p = g[i], q = g[(i + 1) % g.length];
+          if ((p[0] === q[0] && (p[0] <= 0 || p[0] >= E)) || (p[1] === q[1] && (p[1] <= 0 || p[1] >= E))) continue;
+          const A = to(p), B = to(q); line.push(A[0], y + .1, A[1], B[0], y + .1, B[1]);
+        }
+      }
+    }
+    if (fill.length) { const m = new THREE.Mesh(geo(fill), mat); m.renderOrder = order; T.group.add(m); }
+    if (line.length) T.group.add(new THREE.LineSegments(geo(line), edge));
+  };
+  areas(d.landcover, p => p.subclass === 'park' || p.subclass === 'garden' || p.class === 'wood', MAT.park, MAT.parkE, ORDER.park, 0.02);
+  areas(d.park, () => true, MAT.park, MAT.parkE, ORDER.park, 0.02);
+  areas(d.water, p => p.brunnel !== 'tunnel', MAT.water, MAT.waterE, ORDER.water, 0.04);
+
+  const ribbon = (p, hw, y, fill, edge) => {
+    const A = [], B = [];
+    for (let i = 0; i < p.length; i++) {
+      const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)];
+      let dx = b[0] - a[0], dz = b[1] - a[1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+      A.push([p[i][0] - dz * hw, p[i][1] + dx * hw]); B.push([p[i][0] + dz * hw, p[i][1] - dx * hw]);
+    }
+    for (let i = 0; i < p.length - 1; i++) {
+      fill.push(A[i][0], y, A[i][1], B[i][0], y, B[i][1], A[i + 1][0], y, A[i + 1][1], B[i][0], y, B[i][1], B[i + 1][0], y, B[i + 1][1], A[i + 1][0], y, A[i + 1][1]);
+      edge.push(A[i][0], y + .06, A[i][1], A[i + 1][0], y + .06, A[i + 1][1], B[i][0], y + .06, B[i][1], B[i + 1][0], y + .06, B[i + 1][1]);
+    }
+  };
+  if (d.waterway) {
+    const to = conv(d.waterway), fill = [], edge = [];
+    for (const f of d.waterway.features) if (f.type === 2 && f.props.brunnel !== 'tunnel') for (const g of f.geom) ribbon(g.map(to), f.props.class === 'river' ? 8 : 1.5, 0.04, fill, edge);
+    if (fill.length) { const m = new THREE.Mesh(geo(fill), MAT.water); m.renderOrder = ORDER.water; T.group.add(m, new THREE.LineSegments(geo(edge), MAT.waterE)); }
+  }
+  if (d.transportation) {
+    const to = conv(d.transportation), fill = [], out = { main: [], street: [], service: [], foot: [], rail: [], centre: [] };
+    for (const f of d.transportation.features) {
+      if (f.type !== 2) continue;
+      const c = roadClass(f.props); if (!c) continue;
+      for (const g of f.geom) {
+        if (g.length < 2) continue;
+        const p = g.map(to);
+        if (c === 'foot' || c === 'rail') { for (let i = 0; i < p.length - 1; i++) out[c].push(p[i][0], .1, p[i][1], p[i + 1][0], .1, p[i + 1][1]); continue; }
+        ribbon(p, ROAD[c] / 2, 0.06, fill, out[c]); T.roads.push(p);
+        if (c === 'main') for (let i = 0; i < p.length - 1; i++) { // amber dashes
+          const dx = p[i + 1][0] - p[i][0], dz = p[i + 1][1] - p[i][1], l = Math.hypot(dx, dz);
+          for (let s = 0; s < l; s += 7) { const a = s / l, b = Math.min(1, (s + 3) / l); out.centre.push(p[i][0] + dx * a, .14, p[i][1] + dz * a, p[i][0] + dx * b, .14, p[i][1] + dz * b); }
+        }
+      }
+    }
+    if (fill.length) { const m = new THREE.Mesh(geo(fill), MAT.road); m.renderOrder = ORDER.road; T.group.add(m); }
+    for (const k in out) if (out[k].length) T.group.add(new THREE.LineSegments(geo(out[k]), MAT[k]));
+  }
+
+  // names, kept as data. Only the closest few become labels.
+  if (d.transportation_name) {
+    const to = conv(d.transportation_name);
+    for (const f of d.transportation_name.features) {
+      const n = nameOf(f.props); if (!n || f.type !== 2 || f.props.class === 'path' || f.props.class === 'rail') continue;
+      for (const g of f.geom) {
+        const p = g.map(to);
+        for (let i = 0; i < p.length - 1; i++) {
+          const dx = p[i + 1][0] - p[i][0], dz = p[i + 1][1] - p[i][1], m = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 40));
+          for (let s = 0; s < m; s++) T.streets.push({ n, x: p[i][0] + dx * s / m, z: p[i][1] + dz * s / m });
+        }
+      }
+    }
+  }
+  for (const [lay, list] of [[d.poi, T.pois], [d.place, T.places]]) if (lay) {
+    const to = conv(lay);
+    for (const f of lay.features) { const n = nameOf(f.props); if (n && f.type === 1 && f.geom[0]) { const p = to(f.geom[0][0]); list.push({ n, x: p[0], z: p[1] }); } }
+  }
+  scene.add(T.group);
+}
+
+const CYAN = new THREE.Color('#36e6ff'), BOT = new THREE.Color('#02080b'), TOP = new THREE.Color('#0b2f3a'), ROOF = new THREE.Color('#08252e');
+function buildChunk(c) {
+  const pos = [], col = [], uv = [], ep = [], ec = [];
+  const put = k => col.push(k.r, k.g, k.b), glow = (f, n) => { for (let i = 0; i < n; i++) ec.push(CYAN.r * f, CYAN.g * f, CYAN.b * f); };
+  for (const b of c.b) {
+    const y0 = b.base, h = Math.max(b.h, y0 + 1);
+    b.rings.forEach((p, ri) => {
+      for (let i = 0; i < p.length; i++) {
+        if (b.cuts[ri][i]) continue;
+        const a = p[i], q = p[(i + 1) % p.length];
+        pos.push(a[0], y0, a[1], q[0], y0, q[1], q[0], h, q[1], a[0], y0, a[1], q[0], h, q[1], a[0], h, a[1]);
+        const w = Math.hypot(q[0] - a[0], q[1] - a[1]); uv.push(0, y0, w, y0, w, h, 0, y0, w, h, 0, h);
+        put(BOT); put(BOT); put(TOP); put(BOT); put(TOP); put(TOP);
+        ep.push(a[0], h, a[1], q[0], h, q[1]); glow(1, 2);
+        ep.push(a[0], y0 + .1, a[1], q[0], y0 + .1, q[1]); glow(.25, 2);
+        ep.push(a[0], y0, a[1], a[0], h, a[1]); glow(.1, 1); glow(.7, 1);
+      }
+    });
+    const pts = b.rings.flat();
+    for (const t of THREE.ShapeUtils.triangulateShape(V2(b.rings[0]), b.rings.slice(1).map(V2))) for (const k of t) { pos.push(pts[k][0], h, pts[k][1]); uv.push(0, -1); put(ROOF); }
+  }
+  c.group = new THREE.Group();
+  if (pos.length) c.group.add(new THREE.Mesh(geo(pos, col, uv), MAT.bld), new THREE.LineSegments(geo(ep, ec), MAT.edge));
+  scene.add(c.group);
+}
+function drop(group) { if (!group) return; scene.remove(group); group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
+function dropTile(T) { if (T.ctl) T.ctl.abort(); drop(T.group); if (T.chunks) for (const c of T.chunks) drop(c.group); tiles.delete(T.key); }
+function clearWorld() { epoch++; for (const T of [...tiles.values()]) dropTile(T); for (const k of [...labelEls.keys()]) killLabel(k); }
+
+function streamTiles(now) {
+  for (const [tx, ty] of L.tilesAround(frame, shown.x, shown.z, VIEW_R)) {
+    const key = tx + '/' + ty; let T = tiles.get(key);
+    if (!T) { T = { key, tx, ty, tries: 0, state: 'new' }; tiles.set(key, T); }
+    if (T.state === 'new' || (T.state === 'failed' && now > T.retryAt)) loadTile(T);
+  }
+  const keep = new Set(L.tilesAround(frame, shown.x, shown.z, KEEP_R + 300).map(t => t.join('/')));
+  for (const T of [...tiles.values()]) if (!keep.has(T.key)) dropTile(T);
+}
+let pending = 0, built = 0;
+function streamChunks() { // nearest first, a few milliseconds per frame so turning stays smooth
+  const want = []; built = 0;
+  for (const T of tiles.values()) {
+    if (T.state !== 'ready') continue;
+    for (const c of T.chunks) {
+      const d = Math.hypot(c.x - shown.x, c.z - shown.z) - c.r;
+      if (!c.group) { if (d < VIEW_R && c.b.length) want.push([d, c]); }
+      else if (d > KEEP_R) { drop(c.group); c.group = null; }
+      else built += c.b.length;
+    }
+  }
+  want.sort((a, b) => a[0] - b[0]);
+  const t = performance.now();
+  while (want.length && performance.now() - t < 8) buildChunk(want.shift()[1]);
+  pending = want.length;
+}
+
+// ---------- GPS often lands inside a building, or nose to the wall, when you stand next to one.
+// Then the view moves to the nearest street, where there is something to see. ----------
+const CLEAR = 4; // metres of space wanted in front of a wall
+function buildingAt(x, z) {
+  for (const T of tiles.values()) if (T.state === 'ready') for (const c of T.chunks) {
+    if (Math.hypot(c.x - x, c.z - z) > c.r + 300) continue;
+    for (const b of c.b) if (b.base < EYE_H && x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1 && L.inRing(b.rings[0], x, z) && !b.rings.slice(1).some(h => L.inRing(h, x, z))) return b;
+  }
+  return null;
+}
+function wallDist(x, z, far) {
+  let m = far * far;
+  for (const T of tiles.values()) if (T.state === 'ready') for (const c of T.chunks) {
+    if (Math.hypot(c.x - x, c.z - z) > c.r + 300) continue;
+    for (const b of c.b) {
+      if (b.base >= EYE_H || x < b.x0 - far || x > b.x1 + far || z < b.z0 - far || z > b.z1 + far) continue;
+      for (const p of b.rings) for (let i = 0; i < p.length; i++) {
+        const a = p[i], q = p[(i + 1) % p.length], dx = q[0] - a[0], dz = q[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
+        m = Math.min(m, (a[0] + dx * t - x) ** 2 + (a[1] + dz * t - z) ** 2);
+      }
+    }
+  }
+  return Math.sqrt(m);
+}
+function outside(x, z) {
+  const inside = !!buildingAt(x, z);
+  if (!inside && wallDist(x, z, CLEAR) >= CLEAR) return { x, z, moved: false };
+  let best = null, bd = inside ? 80 : 30;
+  for (const T of tiles.values()) if (T.state === 'ready') for (const p of T.roads) for (let i = 0; i < p.length - 1; i++) {
+    const a = p[i], dx = p[i + 1][0] - a[0], dz = p[i + 1][1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
+    const qx = a[0] + dx * t, qz = a[1] + dz * t, d = Math.hypot(qx - x, qz - z);
+    if (d < bd && !buildingAt(qx, qz) && wallDist(qx, qz, CLEAR) >= CLEAR) { bd = d; best = { x: qx, z: qz, moved: true }; }
+  }
+  return best || { x, z, moved: false };
+}
+
+// ---------- safety cell outline and player marker ----------
+const cellLine = new THREE.LineLoop(geo(new Array(12).fill(0)), lineMat(0xffb020, 0.6)); cellLine.frustumCulled = false; cellLine.visible = false; scene.add(cellLine);
+let cellKey = '';
+function updateCell() {
+  const [la, lo] = frame.toGeo(me.x, me.z), c = L.coarseCell(la, lo), key = c.row + ',' + c.col; if (key === cellKey) return;
+  cellKey = key;
+  const p = [[c.n, c.w], [c.n, c.e], [c.s, c.e], [c.s, c.w]].map(q => frame.toLocal(...q)), a = cellLine.geometry.attributes.position;
+  p.forEach((q, i) => a.setXYZ(i, q[0], .4, q[1])); a.needsUpdate = true; cellLine.visible = true;
+  $('cell').textContent = 'CELL ' + (L.hash01(c.row, c.col, 7) * 0xffffff | 0).toString(16).toUpperCase().padStart(6, '0') + ' // 500 M';
+}
+const marker = new THREE.Group(); marker.visible = false; scene.add(marker);
+{
+  const ring = new THREE.Mesh(new THREE.RingGeometry(3.2, 4, 40), new THREE.MeshBasicMaterial({ color: 0x3bff8a, transparent: true, opacity: .9, side: THREE.DoubleSide, depthTest: false }));
+  const s = new THREE.Shape(); s.moveTo(0, 9); s.lineTo(3, 4.6); s.lineTo(-3, 4.6);
+  const tip = new THREE.Mesh(new THREE.ShapeGeometry(s), ring.material); ring.rotation.x = tip.rotation.x = -Math.PI / 2; marker.add(ring, tip);
+}
+
+// ---------- labels ----------
+const labelEls = new Map();
+function killLabel(k) { labelEls.get(k).el.remove(); labelEls.delete(k); }
+function chooseLabels() {
+  const st = new Map(), po = [], R = view === 'eye' ? 220 : 320;
+  for (const T of tiles.values()) {
+    if (T.state !== 'ready') continue;
+    for (const s of T.streets) { const d = Math.hypot(s.x - shown.x, s.z - shown.z); if (d < 22 || d > R) continue; const o = st.get(s.n); if (!o || d < o.d) st.set(s.n, { ...s, d }); }
+    for (const p of T.pois) { const d = Math.hypot(p.x - shown.x, p.z - shown.z); if (d > 8 && d < R * .75) po.push({ ...p, d }); }
+  }
+  const want = new Map(), near = (a, b) => a.d - b.d;
+  for (const s of [...st.values()].sort(near).slice(0, 10)) want.set('s' + s.n, { ...s, y: 3, cls: 'st' });
+  for (const p of po.sort(near).slice(0, 18)) want.set('p' + p.n + Math.round(p.x), { ...p, y: 7, cls: 'poi' });
+  for (const k of [...labelEls.keys()]) if (!want.has(k)) killLabel(k);
+  for (const [k, w] of want) {
+    let o = labelEls.get(k);
+    if (!o) { // textContent, never HTML: map names are written by strangers
+      const el = document.createElement('div'); el.className = 'lbl ' + w.cls; el.textContent = w.n; $('labels').appendChild(el); o = { el, on: false }; labelEls.set(k, o); }
+    o.v = new THREE.Vector3(w.x, w.y, w.z); o.d = w.d; o.max = R;
+  }
+}
+const tv = new THREE.Vector3();
+function drawLabels(W, H) {
+  const placed = [], bottom = H - 100;
+  for (const o of [...labelEls.values()].sort((a, b) => a.d - b.d)) {
+    tv.copy(o.v).project(camera);
+    let ok = tv.z < 1 && Math.abs(tv.x) < 1.05 && Math.abs(tv.y) < 1.05;
+    if (ok) {
+      if (!o.w) { o.el.style.display = 'block'; o.w = o.el.offsetWidth; o.h = o.el.offsetHeight; o.on = true; }
+      const x = Math.max(6, Math.min(W - o.w - 6, (tv.x + 1) / 2 * W - o.w / 2)), y = (1 - tv.y) / 2 * H - o.h, r = [x - 3, y - 2, x + o.w + 3, y + o.h + 2];
+      if (r[1] < 118 || r[3] > bottom || placed.some(q => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1])) ok = false;
+      else { placed.push(r); o.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; o.el.style.opacity = Math.max(.35, 1.2 - o.d / o.max).toFixed(2); }
+    }
+    if (ok !== o.on) { o.el.style.display = ok ? 'block' : 'none'; o.on = ok; }
+  }
+}
+
+// ---------- which way the phone points ----------
+const heading = L.makeHeading(), Q_BACK = new THREE.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2), AX_Z = new THREE.Vector3(0, 0, 1), UP = new THREE.Vector3(0, 1, 0);
+const qSensor = new THREE.Quaternion(), qNow = new THREE.Quaternion(), q1 = new THREE.Quaternion(), eul = new THREE.Euler();
+let sensorAt = 0, sensorOn = false, absSeen = false, look = { yaw: 0, pitch: 0 }, nudge = 0, compassAcc = null;
+const screenAngle = () => (screen.orientation && typeof screen.orientation.angle === 'number' ? screen.orientation.angle : window.orientation || 0);
+function onSensor(e) {
+  if (typeof e.alpha !== 'number' || typeof e.beta !== 'number' || mode !== 'live') return;
+  const abs = e.type === 'deviceorientationabsolute' || (e.absolute && typeof e.webkitCompassHeading !== 'number');
+  if (abs) absSeen = true; else if (absSeen) return;
+  sensorAt = performance.now(); if (typeof e.webkitCompassAccuracy === 'number') compassAcc = e.webkitCompassAccuracy;
+  const a = heading.feed(e, abs); if (a === null) return;
+  eul.set(e.beta * RAD, a * RAD, -e.gamma * RAD, 'YXZ');
+  qSensor.setFromEuler(eul).multiply(Q_BACK).multiply(q1.setFromAxisAngle(AX_Z, -screenAngle() * RAD));
+  if (!sensorOn) { sensorOn = true; qNow.copy(qSensor); }
+}
+// Compass direction of the view. Adds the forward and top-of-phone directions, so it works flat or upright.
+const vF = new THREE.Vector3(), vU = new THREE.Vector3();
+function yawOf(q) { vF.set(0, 0, -1).applyQuaternion(q); vU.set(0, 1, 0).applyQuaternion(q); return Math.atan2(-(vF.x + vU.x), -(vF.z + vU.z)); }
+
+// drag: lines the city up with the real street when live, looks around in a demo
+let drag = null;
+canvas.addEventListener('pointerdown', e => { if (!drag) { canvas.setPointerCapture(e.pointerId); drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; } });
+canvas.addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const k = camera.fov * RAD / innerHeight, dx = (e.clientX - drag.x) * k, dy = (e.clientY - drag.y) * k; drag.x = e.clientX; drag.y = e.clientY;
+  if (sensorOn) nudge += dx; else { look.yaw += dx; look.pitch = Math.max(-1.2, Math.min(1.4, look.pitch + dy)); }
+});
+for (const t of ['pointerup', 'pointercancel']) canvas.addEventListener(t, e => { if (drag && e.pointerId === drag.id) drag = null; });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+// ---------- where the phone is ----------
+const gps = L.makeGps();
+let watchId = null, placed = false, accuracy = null, fixAt = 0, gpsErr = '', movedOut = false, target = null, liveAt = 0, motionDenied = false, lock = null;
+function onFix(p) {
+  if (mode !== 'live') return;
+  const c = p.coords; accuracy = c.accuracy; fixAt = performance.now(); gpsErr = '';
+  if (!frame || Math.hypot(...frame.toLocal(c.latitude, c.longitude)) > 20000) { clearWorld(); frame = L.makeFrame(c.latitude, c.longitude); gps.reset(); me = null; cellKey = ''; }
+  const [x, z] = frame.toLocal(c.latitude, c.longitude), g = gps.feed(x, z, c.accuracy, c.speed, p.timestamp);
+  const first = !me; me = { x: g.x, z: g.z }; target = null;
+  if (first || g.jumped) { shown.x = me.x; shown.z = me.z; }
+  $('start').style.display = 'none';
+}
+function onGpsErr(e) {
+  if (mode !== 'live') return;
+  if (e.code === 1) { off(); $('msg').textContent = 'Location is blocked for this page. On iPhone: Settings, Privacy & Security, Location Services, Safari Websites, While Using. Then reload.'; return; }
+  gpsErr = 'NO GPS SIGNAL, TRYING AGAIN'; if (!me) $('msg').textContent = 'No position yet, still trying. It works best outside.';
+}
+const startWatch = () => { if (watchId === null && mode === 'live') watchId = navigator.geolocation.watchPosition(onFix, onGpsErr, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }); };
+const stopWatch = () => { if (watchId !== null) navigator.geolocation.clearWatch(watchId); watchId = null; };
+const stayAwake = () => { if (navigator.wakeLock && mode !== 'off') navigator.wakeLock.request('screen').then(l => { if (mode === 'off') l.release(); else lock = l; }).catch(() => {}); };
+
+function setMode(m) { mode = m; document.body.className = m; $('mode').textContent = { off: 'STANDBY', live: 'LIVE FIELD VIEW', demo: 'SIMULATED POSITION' }[m]; }
+async function goLive() {
+  if (mode !== 'off') return;
+  if (!navigator.geolocation || !window.isSecureContext) { $('msg').textContent = 'This needs a secure (https) address and a phone with GPS.'; return; }
+  const run = epoch; setMode('live'); $('msg').textContent = 'Asking for motion and location...';
+  // iPhone only allows the motion question directly inside a tap, so it goes first
+  let motion = 'granted';
+  if (window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission) motion = await DeviceOrientationEvent.requestPermission().catch(() => 'denied');
+  if (mode !== 'live' || run !== epoch) return;
+  liveAt = performance.now(); motionDenied = motion !== 'granted';
+  if (!motionDenied) { addEventListener('deviceorientationabsolute', onSensor); addEventListener('deviceorientation', onSensor); }
+  $('msg').textContent = 'Finding you...'; startWatch(); stayAwake();
+}
+function goDemo(lat, lon, hdg) {
+  if (mode !== 'off') return;
+  setMode('demo'); frame = L.makeFrame(lat, lon); me = { x: 0, z: 0 }; shown = { x: 0, z: 0 }; look = { yaw: -hdg * RAD, pitch: 0.06 };
+  $('start').style.display = 'none'; stayAwake();
+}
+// OFF is the panic button: sensors stop and every trace of the position is dropped
+function off() {
+  setMode('off'); stopWatch(); removeEventListener('deviceorientationabsolute', onSensor); removeEventListener('deviceorientation', onSensor);
+  if (lock) { lock.release().catch(() => {}); lock = null; }
+  clearWorld(); gps.reset(); heading.reset();
+  frame = me = target = accuracy = compassAcc = null; shown = { x: 0, z: 0 }; look = { yaw: 0, pitch: 0 }; cellKey = gpsErr = ''; sensorAt = nudge = 0;
+  pending = built = 0; placed = sensorOn = absSeen = walking = movedOut = netBad = motionDenied = false;
+  cellLine.visible = marker.visible = false; const a = cellLine.geometry.attributes.position; a.array.fill(0); a.needsUpdate = true;
+  camera.position.set(0, EYE_H, 0); marker.position.set(0, 0, 0); sky.position.copy(camera.position); ground.position.set(0, 0, 0);
+  for (const id of ['cell', 'acc', 'msg', 'fps']) $(id).textContent = '';
+  $('place').textContent = 'FIELD'; $('note').style.display = 'none'; $('start').style.display = ''; updateHud(performance.now());
+}
+
+// ---------- buttons ----------
+let walking = false;
+function setView(v) { view = v; $('bEye').classList.toggle('on', v === 'eye'); $('bHigh').classList.toggle('on', v === 'high'); if (frame) chooseLabels(); }
+$('bEye').onclick = () => setView('eye'); $('bHigh').onclick = () => setView('high'); $('bOff').onclick = off; $('bLive').onclick = goLive;
+$('bAlign').onclick = () => { nudge = 0; heading.reset(); };
+$('bWalk').onpointerdown = () => { walking = true; };
+for (const t of ['pointerup', 'pointercancel', 'blur', 'keyup']) addEventListener(t, () => { walking = false; });
+addEventListener('keydown', e => { if (mode === 'demo' && (e.key === 'w' || e.key === 'ArrowUp')) walking = true; });
+document.querySelectorAll('[data-at]').forEach(b => { b.onclick = () => goDemo(...b.dataset.at.split(',').map(Number)); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopWatch(); else { startWatch(); stayAwake(); } });
+
+// ---------- HUD ----------
+for (let r = 0; r < 3; r++) for (const t of ['N', '·', 'NE', '·', 'E', '·', 'SE', '·', 'S', '·', 'SW', '·', 'W', '·', 'NW', '·']) { const s = document.createElement('span'); s.textContent = t; $('strip').appendChild(s); }
+let hdgNow = 0;
+function updateHud(now) {
+  $('clock').textContent = new Date().toTimeString().slice(0, 8) + ' LOCAL';
+  if (mode === 'off' || !me) { $('dot').className = 'dot wait'; $('link').textContent = mode === 'live' ? 'SEEKING' : 'STANDBY'; return; }
+  const loading = pending > 0 || [...tiles.values()].some(T => T.state !== 'ready'), stale = mode === 'live' && now - fixAt > 20000;
+  $('dot').className = 'dot' + (netBad ? ' bad' : loading || stale ? ' wait' : ''); $('link').textContent = netBad ? 'MAP LINK LOST' : loading ? 'SURVEYING' : 'UPLINK';
+  $('acc').textContent = mode === 'live' ? 'GPS ±' + Math.round(accuracy) + ' M' + (compassAcc > 0 ? ' // CMP ±' + Math.round(compassAcc) + '°' : '') : 'NO GPS USED';
+  let best = null;
+  for (const T of tiles.values()) if (T.places) for (const p of T.places) { const d = Math.hypot(p.x - shown.x, p.z - shown.z); if (!best || d < best.d) best = { n: p.n, d }; }
+  $('place').textContent = best ? best.n : 'FIELD';
+  let n = '';
+  if (mode === 'live') {
+    if (motionDenied) n = 'MOTION ACCESS WAS REFUSED. DRAG TO LOOK AROUND.';
+    else if (!sensorAt && now - liveAt > 4000) n = 'NO MOTION SENSOR FOUND. DRAG TO LOOK AROUND.';
+    else if (sensorAt && !heading.ready) n = 'TILT THE PHONE TOWARD FLAT FOR A SECOND TO FIND NORTH';
+    else if (gpsErr) n = gpsErr;
+    else if (accuracy > 50) n = 'WEAK GPS, POSITION MAY BE WELL OFF';
+    else if (movedOut) n = 'GPS PUTS YOU AGAINST A WALL. SHOWING THE NEAREST STREET.';
+  }
+  if (!n && !loading && !netBad && built === 0) n = 'NO BUILDINGS MAPPED HERE YET';
+  $('note').textContent = n; $('note').style.display = n ? 'block' : 'none';
+}
+
+// ---------- loop: 30 fps cap, stops when the page is hidden ----------
+function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.fov = innerWidth > innerHeight ? 50 : 65; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+let last = 0, frames = 0, secAt = -1e9, yaw = 0; const tgt = new THREE.Vector3();
+function loop(now) {
+  requestAnimationFrame(loop);
+  if (document.hidden || now - last < 1000 / 30 - 2) return;
+  const dt = Math.min(.1, (now - last) / 1000); last = now; frames++;
+  const tick = now - secAt > 1000;
+  if (mode !== 'off' && me) {
+    if (sensorOn) { qNow.slerp(qSensor, 1 - Math.exp(-dt * 14)); camera.quaternion.setFromAxisAngle(UP, nudge).multiply(qNow); yaw = yawOf(camera.quaternion); }
+    else { camera.quaternion.setFromEuler(eul.set(look.pitch, look.yaw, 0, 'YXZ')); yaw = look.yaw; }
+    if (walking && mode === 'demo') { const s = dt * 6, x = me.x - Math.sin(yaw) * s, z = me.z - Math.cos(yaw) * s; if (!buildingAt(x, z) && (wallDist(x, z, 1.5) >= 1.5 || wallDist(x, z, 3) > wallDist(me.x, me.z, 3))) { me.x = x; me.z = z; } }
+    if (mode === 'demo') { // start on the street, then walk freely
+      if (!placed && [...tiles.values()].some(T => T.state === 'ready') && [...tiles.values()].every(T => T.state === 'ready')) { const o = outside(me.x, me.z); me = { x: o.x, z: o.z }; shown.x = me.x; shown.z = me.z; placed = true; }
+      target = me;
+    } else if (tick || !target) { target = outside(me.x, me.z); movedOut = target.moved; }
+    const k = 1 - Math.exp(-dt * (mode === 'demo' ? 12 : 2.5)); shown.x += (target.x - shown.x) * k; shown.z += (target.z - shown.z) * k;
+    const fd = view === 'eye' ? .0035 : .0022; scene.fog.density = fd; groundMat.uniforms.fogDensity.value = fd;
+    marker.visible = view === 'high';
+    if (view === 'eye') camera.position.set(shown.x, EYE_H, shown.z);
+    else {
+      const sx = -Math.sin(yaw), sz = -Math.cos(yaw);
+      camera.position.set(shown.x - sx * 130, 120, shown.z - sz * 130); camera.lookAt(tgt.set(shown.x + sx * 30, 0, shown.z + sz * 30));
+      marker.position.set(shown.x, .5, shown.z); marker.rotation.y = yaw;
+    }
+    sky.position.copy(camera.position); ground.position.set(Math.round(shown.x / 100) * 100, 0, Math.round(shown.z / 100) * 100);
+    if (tick) { streamTiles(now); chooseLabels(); updateCell(); }
+    streamChunks();
+    renderer.render(scene, camera); drawLabels(innerWidth, innerHeight);
+    hdgNow = ((-yaw / RAD) % 360 + 360) % 360; $('strip').style.transform = `translateX(${(100 - 400 - hdgNow / 360 * 400 - 12.5).toFixed(1)}px)`;
+  } else if (tick) renderer.render(scene, camera);
+  if (tick) { secAt = now; if (mode !== 'off' && me) $('fps').textContent = frames + ' FPS // ' + built + ' STRUCTURES'; frames = 0; updateHud(now); }
+}
+requestAnimationFrame(loop);
+
+// test hooks, only with ?test in the address
+if (new URLSearchParams(location.search).has('test')) window.__t = {
+  camera, buildingAt, wallDist, frame: () => frame,
+  state: () => ({ mode, view, me: me && { ...me }, shown: { ...shown }, hdg: hdgNow, built, pending, sensorOn, movedOut, tiles: [...tiles.values()].map(T => T.key + ' ' + T.state), info: { ...renderer.info.render }, mem: { ...renderer.info.memory } })
+};
+})();
+</script>
+</body>
+</html>
