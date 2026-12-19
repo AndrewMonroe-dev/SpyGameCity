@@ -43,9 +43,15 @@ function truth(hdg, b, g) {
         await p.evaluate(() => dispatchEvent(new PointerEvent('pointerup')));
       }
       if (c !== 'DEWITT') {
-        ok('a drone can be sent', await p.evaluate(() => window.__t.sendDrone())); ok('the drone is in view', await until(p, () => { const t = window.__t, v = t.drone.group.position.clone().project(t.camera); return t.drone.active && v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1; })); await frames(p, 45); await shot(p, c.toLowerCase() + '-drone');
-        await p.evaluate(() => { const g = window.__t.drone.group, c = window.__t.camera, r = c.position.clone(); window.__seen = g.position.distanceTo(r); }); console.log('drone distance', await p.evaluate(() => Math.round(window.__seen)), 'm');
-        ok('the drone leaves', await until(p, () => !window.__t.drone.active, null, 40000));
+        // nobody calls them: they have to be there by themselves, moving smoothly
+        const w = await p.evaluate(() => new Promise(done => { const t = window.__t, r = { near: 0, sum: 0, n: 0, inside: 0, fastest: 0, clear: 0, kinds: {} }, last = {}; let at = performance.now(); const end = at + 25000;
+          (function look() { const now = performance.now(), list = t.flying(); r.n++; const close = list.filter(f => f.d < 200).length; r.sum += close; if (close) r.near++; if (list.some(f => f.d < 150 && t.sight(f.pos))) r.clear++;
+            for (const f of list) { r.inside += f.inside; if (f.looking) r.kinds[f.looking] = 1; const l = last[f.id]; if (l && now - l.t > 400) { r.fastest = Math.max(r.fastest, Math.hypot(f.pos[0] - l.p[0], f.pos[2] - l.p[2]) / (now - l.t) * 1000); last[f.id] = { t: now, p: f.pos }; } else if (!l) last[f.id] = { t: now, p: f.pos }; }
+            now < end ? setTimeout(look, 100) : done(r); })(); }));
+        console.log('drones watched for 25 s:', JSON.stringify(w), 'route built in', await p.evaluate(() => window.__t.patrolMs()), 'ms'); ok('working out routes does not freeze the view', await p.evaluate(() => window.__t.patrolMs()) < 50);
+        ok('a drone is close by without being called', w.near / w.n > 0.5, Math.round(w.near / w.n * 100) + '% of the time, ' + (w.sum / w.n).toFixed(1) + ' within 200 m, in plain sight ' + Math.round(w.clear / w.n * 100) + '%');
+        ok('drones glide, no jumps', w.fastest > 1 && w.fastest < 4.5, 'fastest ' + w.fastest.toFixed(1) + ' m/s'); ok('no drone inside a building', w.inside === 0); ok('drones scan things', Object.keys(w.kinds).length > 0, Object.keys(w.kinds).join(', '));
+        if (await until(p, () => { const t = window.__t, f = t.flying().find(f => f.looking && f.d > 12 && f.d < 70 && t.sight(f.pos)); if (f) t.face(f.pos); return !!f; }, null, 120000)) { await frames(p, 30); await p.screenshot({ path: path.join(OUT, c.toLowerCase() + '-drone.png') }); console.log('picture of a scan taken'); } else console.log('no scan in plain sight for a picture');
       }
       await p.click('#bOff'); const z = await st(p);
       ok('OFF wipes position and map', z.me === null && z.tiles.length === 0 && z.shown.x === 0 && z.mode === 'off', JSON.stringify(z.mem));

@@ -64,7 +64,7 @@ function readTile(d, tx, ty) {
         if (c === 'service' || l < 20) continue;
         const m = lerp(a, b, 0.5), kx = tx * E + g[i][0] + g[i + 1][0], ky = ty * E + g[i][1] + g[i + 1][1];
         if (m[0] < 0 || m[1] < 0 || m[0] >= own || m[1] >= own || !chunkAt(...m).city || L.hash01(kx, ky, 5) > 0.5 || taken.some(q => len(q, m) < 70)) continue;
-        const dir = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], kind = L.hash01(kx, ky, 6) < 0.55 ? 'float' : 'ground', y = 8 + L.hash01(kx, ky, 7) * 7;
+        const dir = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], kind = L.hash01(kx, ky, 6) < 0.55 ? 'float' : 'ground', y = 12.5 + L.hash01(kx, ky, 7) * 6; // above the drones
         if (kind === 'float' && [-4.5, 0, 4.5].some(o => at(T, m[0] - dir[1] * o, m[1] + dir[0] * o, y))) continue;
         taken.push(m); chunkAt(...m).slots.push({ id: `${kind}-${kx}-${ky}`, kind, m, dir, y });
       }
@@ -73,15 +73,16 @@ function readTile(d, tx, ty) {
   return T;
 }
 // The building (other than skip) that fills the point (x, z) at height y
+const inside = (b, x, z, y) => y >= b.y0 && y < b.top && x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1 && L.inRing(b.rings[0], x, z) && !b.rings.slice(1).some(h => L.inRing(h, x, z));
 function at(T, x, z, y, skip) {
   for (const c of T.chunks) { if (x < c.x0 || x > c.x1 || z < c.z0 || z > c.z1) continue;
-    for (const b of c.list) if (b !== skip && y >= b.y0 && y < b.top && x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1 && L.inRing(b.rings[0], x, z) && !b.rings.slice(1).some(h => L.inRing(h, x, z))) return b; }
+    for (const b of c.list) if (b !== skip && inside(b, x, z, y)) return b; }
   return null;
 }
 
 // ---------- drawing helpers ----------
 // pos, col, wall: solid triangles. ep, ec: glowing lines. bp: blinking beacon lines. ads: advertising panels.
-const makeOut = () => ({ pos: [], col: [], wall: [], ep: [], ec: [], bp: [], ads: [], doors: 0 });
+const makeOut = () => ({ pos: [], col: [], wall: [], ep: [], ec: [], bp: [], ads: [], marks: [], doors: 0 });
 function tri(o, a, b, c, k) { o.pos.push(...a, ...b, ...c); o.col.push(...k, ...k, ...k); o.wall.push(0, -1, 0, 0, -1, 0, 0, -1, 0); }
 function quad(o, a, b, c, d, k) { tri(o, a, b, c, k); tri(o, a, c, d, k); }
 function line(o, a, b, k, f, g) { if (g === undefined) g = f; o.ep.push(...a, ...b); o.ec.push(k[0] * f, k[1] * f, k[2] * f, k[0] * g, k[1] * g, k[2] * g); }
@@ -218,7 +219,8 @@ function detail(T, c, o) {
       if (D.big) line(o, at3(0, 0, 0.12), at3(0, H, 0.12), AMBER, 0.8); else line(o, at3(w * 0.55, 0.9, 0.12), at3(w * 0.55, 1.3, 0.12), AMBER, 1);
       for (const s of [-1, 1]) line(o, at3(w * s, 0.1, 0.1), at3(w * s * 1.5, 0.1, 1.8), AMBER, 0.6, 0); // light spilling out
       if (D.big === 2) for (const e of [0.5, 1]) line(o, at3(-w - e, 0.1, 0.1), at3(-w - e, 2.9, 0.1), AMBER, 0.6, 0.1), line(o, at3(w + e, 0.1, 0.1), at3(w + e, 2.9, 0.1), AMBER, 0.6, 0.1);
-      o.doors++;
+      o.doors++; o.marks.push({ kind: 'door', c: at3(0, 1.4, 0.15), n: D.n, a: [D.u[0] * (w + 0.3), 0, D.u[1] * (w + 0.3)], b: [0, 1.4, 0] });
+      if (b.floors > 1 && D.w > 5) { const r = Math.min(D.w / 2 - 0.3, 3.5); o.marks.push({ kind: 'front', c: [D.m[0] + D.n[0] * 0.15, FLOOR * 1.5, D.m[1] + D.n[1] * 0.15], n: D.n, a: [D.u[0] * r, 0, D.u[1] * r], b: [0, 1.5, 0] }); }
     }
     const P = b.kind === 'mid' || c.city ? pole(b) : null, open = P && !at(T, P.x, P.z, h + 0.5, b);
     if (b.kind === 'mid' && open && P.r > 1.8) {
@@ -234,8 +236,8 @@ function detail(T, c, o) {
     const t = rnd(b, 62), tall = b.floors >= 7, W = wallsOf(T, b, 2.5, Math.max(b.y0, h - 4)).filter(w => w.free && w.w > 7).sort((p, q) => q.w - p.w)[0]; if (!W) continue;
     const id = k => ({ id: `${k}-${b.k[0]}-${b.k[1]}-${b.k[2]}-${Math.round(b.y0 / FLOOR)}-${b.stories}`, kind: k });
     if (t < 0.5) { const hh = tall ? clamp((h - b.y0) * 0.45, 8, Math.min(26, W.w * 1.5)) : clamp((h - b.y0) * 0.4, 3, W.w * 0.4), y = Math.max(b.y0 + 4 + hh / 2, h - 1 - hh / 2 - rnd(b, 63) * Math.max(0, h - b.y0 - hh - 6)); adPanel(o, id('wall'), [W.m[0] + W.n[0] * 0.3, y, W.m[1] + W.n[1] * 0.3], W.n, tall ? hh / 2 : hh * 2, hh, false); }
-    else if (t < 0.78) { const hh = clamp((h - b.y0) * 0.5, 5, 16), s = hh / 2, off = s / 2 + 0.5, x = W.m[0] + W.n[0] * off, z = W.m[1] + W.n[1] * off, y = h - 1 - hh / 2; // fin sticking out over the street
-      if (!at(T, x + W.n[0] * s / 2, z + W.n[1] * s / 2, y, b) && y - hh / 2 > 3.5) adPanel(o, id('fin'), [x, y, z], W.u, s, hh, true); }
+    else if (t < 0.78) { const hh = Math.min(clamp((h - b.y0) * 0.5, 5, 16), h - 11.5), s = hh / 2, off = s / 2 + 0.5, x = W.m[0] + W.n[0] * off, z = W.m[1] + W.n[1] * off, y = h - 1 - hh / 2; // fin sticking out over the street
+      if (!at(T, x + W.n[0] * s / 2, z + W.n[1] * s / 2, y, b) && hh > 4) adPanel(o, id('fin'), [x, y, z], W.u, s, hh, true); }
     else if (open) { const w = Math.min(W.w * 0.8, 16), x = W.m[0] - W.n[0] * 0.6, z = W.m[1] - W.n[1] * 0.6; adPanel(o, id('roof'), [x, h + 1.4 + w / 4, z], W.n, w, w / 2, true); for (const s of [-0.35, 0.35]) line(o, [x + W.u[0] * w * s, h, z + W.u[1] * w * s], [x + W.u[0] * w * s, h + 1.4, z + W.u[1] * w * s], MINT, 0.6); }
   }
   for (const s of c.slots) {
@@ -243,5 +245,16 @@ function detail(T, c, o) {
     else { const f = s.dir, R = [-f[1], f[0]], p = (i, j) => [s.m[0] + R[0] * 6 * i + f[0] * 12 * j, 0.2, s.m[1] + R[1] * 6 * i + f[1] * 12 * j], q = [p(-0.5, 0.5), p(0.5, 0.5), p(0.5, -0.5), p(-0.5, -0.5)]; o.ads.push({ slot: s, quad: q, tall: true }); for (let i = 0; i < 4; i++) line(o, q[i], q[(i + 1) % 4], MINT, 0.6); }
   }
 }
-return { FLOOR, CHUNKS, readTile, at, makeOut, shell, detail, doorOf, windowCells, pole, roadClass };
+// The doors, fronts and adverts of a square, as things that can be looked at
+function marks(T, c) {
+  if (c.marks) return c.marks;
+  const o = makeOut(); detail(T, c, o); return (c.marks = marksOf(o));
+}
+function marksOf(o) {
+  for (const { quad: q, slot } of o.ads) { if (slot.kind === 'ground') continue; // the panel's own size, at most 5 m of it
+    const ctr = [0, 1, 2].map(i => (q[0][i] + q[2][i]) / 2), a = [0, 1, 2].map(i => (q[1][i] - q[0][i]) / 2), b = [0, 1, 2].map(i => (q[0][i] - q[3][i]) / 2), la = Math.hypot(...a), lb = Math.hypot(...b), n = [-a[2] / la, a[0] / la];
+    o.marks.push({ kind: 'advert', c: [ctr[0] + n[0] * 0.1, ctr[1], ctr[2] + n[1] * 0.1], n, a: a.map(v => v * Math.min(1, 2.5 / la)), b: b.map(v => v * Math.min(1, 2.5 / lb)) }); }
+  return o.marks;
+}
+return { FLOOR, CHUNKS, readTile, inside, at, makeOut, shell, detail, marks, marksOf, doorOf, windowCells, pole, roadClass };
 });

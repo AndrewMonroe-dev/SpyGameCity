@@ -87,6 +87,7 @@
 <script src="vendor/three.min.js"></script>
 <script src="live-core.js"></script>
 <script src="live-style.js"></script>
+<script src="live-patrol.js"></script>
 <script src="ads.js"></script>
 <script src="drone.js"></script>
 <script>
@@ -303,7 +304,7 @@ function toGroup(T, o) {
 let slowest = 0;
 function buildChunk(T, c, near) {
   const t = performance.now(), o = ST.makeOut();
-  if (near) { ST.detail(T.look, c, o); c.detail = toGroup(T, o); c.ads = o.ads.length; c.doors = o.doors; }
+  if (near) { ST.detail(T.look, c, o); c.detail = toGroup(T, o); c.ads = o.ads.length; c.doors = o.doors; if (!c.marks) c.marks = ST.marksOf(o); }
   else { for (const b of c.list) ST.shell(T.look, b, o, triangulate); c.group = toGroup(T, o); c.sum = o.pos.length + ':' + o.ep.length + ':' + o.pos.reduce((s, v) => s + v, 0).toFixed(3); }
   slowest = Math.max(slowest, performance.now() - t);
 }
@@ -390,19 +391,25 @@ const marker = new THREE.Group(); marker.visible = false; scene.add(marker);
   const tip = new THREE.Mesh(new THREE.ShapeGeometry(s), ring.material); ring.rotation.x = tip.rotation.x = -Math.PI / 2; marker.add(ring, tip);
 }
 
-// ---------- NUA, passing through. Cities only, now and then, never the same twice. ----------
-const drone = makeDrone(THREE); scene.add(drone.group); let droneAt = 0;
-const inCity = () => [...tiles.values()].some(T => T.state === 'ready' && T.chunks.some(c => c.city && Math.hypot(c.x - shown.x, c.z - shown.z) < c.r + 40));
-function sendDrone(now) { // hangs above nearby streets, in plain sight, starting where the player is looking
-  const sx = -Math.sin(yaw), sz = -Math.cos(yaw), ahead = [], around = [], pickOne = a => a[Math.floor(Math.random() * a.length)];
-  const clear = (x, y, z) => { for (const T of tiles.values()) if (T.state === 'ready') for (let i = 1; i <= 12; i++) { const k = i / 12; if (ST.at(T.look, (shown.x + (x - shown.x) * k - T.ox) / T.q, (shown.z + (z - shown.z) * k - T.oz) / T.q, EYE_H + (y - EYE_H) * k)) return false; } return true; };
-  for (const T of tiles.values()) if (T.state === 'ready') for (const p of T.roads) for (let i = 0; i < p.length - 1; i++) for (const t of [.2, .5, .8]) {
-    const x = p[i][0] + (p[i + 1][0] - p[i][0]) * t, z = p[i][1] + (p[i + 1][1] - p[i][1]) * t, dx = x - shown.x, dz = z - shown.z, d = Math.hypot(dx, dz);
-    if (d < 12 || d > 45) continue;
-    const y = 4 + Math.random() * Math.min(9, d * .35); if (clear(x, y, z)) ((dx * sx + dz * sz) / d > .965 ? ahead : around).push([x, y, z]); }
-  if (ahead.length + around.length < 3) return false;
-  const stops = []; for (let i = 0; i < 8; i++) { const a = i < 5 && ahead.length ? ahead : around.length ? around : ahead; stops.push(pickOne(a)); }
-  drone.start(stops, now); return true;
+// ---------- NUA's drones, always somewhere in the streets of a city ----------
+const SEE_R = 300, STRAY = 400, drones = Array.from({ length: 28 }, () => makeDrone(THREE)); let patrols = [], patrolMs = 0; // patrols: the routes close enough to matter. STRAY: the furthest a drone gets from its own block
+for (const d of drones) scene.add(d.group);
+const clock = () => Date.now() / 1000;
+function findPatrols() { // a few milliseconds of work per frame, nearest block first, until every route is known
+  const list = []; let job = null;
+  for (const T of tiles.values()) if (T.state === 'ready') for (let i = 0; i < T.chunks.length; i++) { const c = T.chunks[i], d = Math.hypot(c.x - shown.x, c.z - shown.z); if (!c.city || d > SEE_R + STRAY) continue;
+    for (let w = 0; w < LivePatrol.PER; w++) { const r = T.look.chunks[i].routes && T.look.chunks[i].routes[w]; if (r) list.push([T, r]); else if (r === undefined && (!job || d < job.d)) job = { T: T.look, i, w, d }; } }
+  patrols = list; if (!job) return;
+  const t = performance.now(); if (job.T.graph) LivePatrol.route(job.T, job.i, job.w); else LivePatrol.ready(job.T, 4); patrolMs = Math.max(patrolMs, performance.now() - t);
+}
+let flying = [];
+function moveDrones() {
+  const now = clock(); flying = [];
+  for (const [T, r] of patrols) { const s = LivePatrol.state(r, now), x = T.ox + s.x * T.q, z = T.oz + s.z * T.q, d = Math.hypot(x - shown.x, z - shown.z); if (d < SEE_R) flying.push({ T, r, s, d, pos: [x, s.y, z] }); }
+  flying.sort((a, b) => a.d - b.d); flying.length = Math.min(flying.length, drones.length);
+  drones.forEach((D, i) => { const f = flying[i]; if (!f) return D.hide(); let m = null;
+    if (f.s.scan >= 0 && f.d < DETAIL_R) { const k = LivePatrol.target(f.r, f.s.leg), q = f.T.q; m = { c: [f.T.ox + k.c[0] * q, k.c[1], f.T.oz + k.c[2] * q], a: k.a, b: k.b }; f.looking = k.kind; }
+    D.draw(f.pos, now + f.r.seed * 50, f.s.scan, m); });
 }
 
 // ---------- labels ----------
@@ -515,7 +522,7 @@ function goDemo(lat, lon, hdg) {
 function off() {
   setMode('off'); stopWatch(); removeEventListener('deviceorientationabsolute', onSensor); removeEventListener('deviceorientation', onSensor);
   if (lock) { lock.release().catch(() => {}); lock = null; }
-  clearWorld(); gps.reset(); heading.reset(); drone.stop(); drone.group.position.set(0, 0, 0); droneAt = 0;
+  clearWorld(); gps.reset(); heading.reset(); patrols = []; flying = []; for (const d of drones) d.hide();
   frame = me = target = accuracy = compassAcc = null; shown = { x: 0, z: 0 }; look = { yaw: 0, pitch: 0 }; cellKey = gpsErr = ''; sensorAt = nudge = 0;
   pending = built = 0; placed = sensorOn = absSeen = walking = movedOut = netBad = motionDenied = false;
   cellLine.visible = marker.visible = false; const a = cellLine.geometry.attributes.position; a.array.fill(0); a.needsUpdate = true;
@@ -590,8 +597,7 @@ function loop(now) {
     if (tick) { streamTiles(now); chooseLabels(); updateCell(); }
     streamChunks();
     groundMat.uniforms.t.value = now / 1000 % 3600; MAT.beacon.opacity = now % 1600 < 800 ? 1 : .15;
-    if (tick && !drone.active) { if (!inCity()) droneAt = 0; else if (!droneAt) droneAt = now + 12000; else if (now > droneAt && sendDrone(now)) droneAt = now + 45000 + Math.random() * 75000; }
-    drone.update(now, dt);
+    findPatrols(); moveDrones();
     renderer.render(scene, camera); drawLabels(innerWidth, innerHeight);
     hdgNow = ((-yaw / RAD) % 360 + 360) % 360; $('strip').style.transform = `translateX(${(100 - 400 - hdgNow / 360 * 400 - 12.5).toFixed(1)}px)`;
   } else if (tick) renderer.render(scene, camera);
@@ -601,7 +607,7 @@ requestAnimationFrame(loop);
 
 // test hooks, only with ?test in the address
 if (new URLSearchParams(location.search).has('test')) window.__t = {
-  camera, buildingAt, wallDist, frame: () => frame, sendDrone: () => sendDrone(performance.now()), drone, turn: h => { look.yaw = -h * RAD; },
+  camera, buildingAt, wallDist, frame: () => frame, flying: () => flying.map(f => ({ id: f.r.id, d: f.d, pos: f.pos, looking: f.looking || null, inside: !!buildingAt(f.pos[0], f.pos[2]) && !!ST.at(f.T.look, f.s.x, f.s.z, f.s.y) })), patrolMs: () => Math.round(patrolMs), face: p => { look.yaw = Math.atan2(-(p[0] - shown.x), -(p[2] - shown.z)); look.pitch = Math.atan2(p[1] - EYE_H, Math.hypot(p[0] - shown.x, p[2] - shown.z)); }, sight: p => { for (const T of tiles.values()) if (T.state === "ready") for (let i = 1; i < 40; i++) if (ST.at(T.look, (shown.x + (p[0] - shown.x) * i / 40 - T.ox) / T.q, (shown.z + (p[2] - shown.z) * i / 40 - T.oz) / T.q, EYE_H + (p[1] - EYE_H) * i / 40)) return false; return true; }, turn: h => { look.yaw = -h * RAD; },
   sums: () => Object.fromEntries([...tiles.values()].flatMap(T => (T.chunks || []).map((c, i) => [T.key + '/' + i, c.sum, c.group]).filter(c => c[2]).map(c => c.slice(0, 2)))),
   seen: () => { let doors = 0, ads = 0, city = 0; for (const T of tiles.values()) for (const c of T.chunks || []) { if (c.detail) { doors += c.doors; ads += c.ads; } if (c.city) city++; } return { doors, ads, city, slowestMs: Math.round(slowest) }; },
   state: () => ({ mode, view, me: me && { ...me }, shown: { ...shown }, hdg: hdgNow, built, pending, sensorOn, movedOut, tiles: [...tiles.values()].map(T => T.key + ' ' + T.state), info: { ...renderer.info.render }, mem: { ...renderer.info.memory } })
