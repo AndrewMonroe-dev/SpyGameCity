@@ -47,7 +47,7 @@
 <div id="menu"><h1>SIGNAL.EXE</h1><p>Something is hidden in the static. Turn both dials until it comes together, then tap the same shape.</p><div id="levels"></div><p class="pc">On a computer: drag the dials with the mouse, or use left and right for one dial, up and down for the other. Click the character, or type it in levels 1 and 2.</p></div>
 <div id="end" hidden><h1 id="title"></h1><p id="story"></p><div class="big" id="full"></div><p id="score"></p><div class="row"><button id="again">PLAY AGAIN</button><button id="onward">NEXT LEVEL</button><button id="back">MENU</button></div></div>
 <div id="turn"><h1>TURN YOUR PHONE</h1><p>Hold it sideways, with a thumb on each side. If nothing happens, switch off the rotation lock.</p></div>
-<script src="core.js?v=2"></script>
+<script src="core.js?v=3"></script>
 <script>
 (() => {
 'use strict';
@@ -63,7 +63,7 @@ function sound() {
     const b = c.createBuffer(1, c.sampleRate, c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; const n = c.createBufferSource(), hiss = c.createGain(); n.buffer = b; n.loop = true; hiss.gain.value = 0; n.connect(hiss).connect(out); n.start(); au = { c, out, tones: [tone(), tone()], hiss }; } catch { return; }
   if (au.c.state !== 'running') au.c.resume().catch(() => {});
 }
-function hum() { if (!au) return; const t = au.c.currentTime, on = g && g.phase === 'play' && loud && !document.hidden && sideways(); au.out.gain.setTargetAtTime(on ? 0.05 : 0, t, 0.05); if (!on) return; const e = S.feel(g); au.tones.forEach((o, i) => o.frequency.setTargetAtTime(196 + (i ? 1 : -1) * Math.abs(e[i]) * 0.5, t, 0.03)); au.hiss.gain.setTargetAtTime(Math.min(1, (Math.abs(e[0]) + Math.abs(e[1])) / 160) * 0.8, t, 0.05); }
+function hum() { if (!au) return; const t = au.c.currentTime, on = g && g.phase === 'play' && !S.LEVELS[g.level].silent && loud && !document.hidden && sideways(); au.out.gain.setTargetAtTime(on ? 0.05 : 0, t, 0.05); if (!on) return; const e = S.feel(g); au.tones.forEach((o, i) => o.frequency.setTargetAtTime(196 + (i ? 1 : -1) * Math.abs(e[i]) * 0.5, t, 0.03)); au.hiss.gain.setTargetAtTime(Math.min(1, (Math.abs(e[0]) + Math.abs(e[1])) / 160) * 0.8, t, 0.05); }
 function beep(f, len) { if (!au || !loud) return; const t = au.c.currentTime, o = au.c.createOscillator(), v = au.c.createGain(); o.frequency.value = f; v.gain.setValueAtTime(0.08, t); v.gain.exponentialRampToValueAtTime(0.001, t + len); o.connect(v).connect(au.c.destination); o.start(); o.stop(t + len); }
 
 // ---------- dials. Every finger is followed by itself, so both thumbs and a tap work at once ----------
@@ -74,14 +74,16 @@ dials.forEach((el, i) => {
   for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(n, e => { if (finger[i] && finger[i].id === e.pointerId) finger[i] = null; });
   el.addEventListener('wheel', e => { e.preventDefault(); if (g) { S.turn(g, i, Math.sign(e.deltaY) * 3); keyed[i] = performance.now() + 500; } }, { passive: false });
 });
+let downOn = null; addEventListener('pointerdown', e => { downOn = e.target.closest && e.target.closest('button'); }, true);
+const choose = (el, f) => { el.onclick = e => { if (e.detail === 0 || downOn === el) f(); }; }; // a tap that began on a key must not press a button that appears under it
 const press = (el, f) => { el.addEventListener('pointerdown', e => { e.preventDefault(); sound(); f(); }); el.addEventListener('click', e => { if (e.detail === 0) f(); }); }; // click alone would miss a second finger on an iPhone
 function sign(c) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS(s.namespaceURI, 'path'); s.setAttribute('viewBox', '-.8 -.5 5.6 7'); s.setAttribute('class', 'sign'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', S.lines(c).map(([a, b]) => `M${a}L${b}`).join('')); s.append(p); return s; } // the same strokes as on the screen
-const buttons = S.SETS.letters.map((_, i) => { const b = document.createElement('button'); $('keys').append(b); press(b, () => { if (g) tap(S.keysOf(g.level)[i]); }); return b; });
-let keys = {}; function label(level) { keys = {}; S.keysOf(level).forEach((c, i) => { const b = buttons[i]; b.replaceChildren(sign(c)); b.className = ''; b.setAttribute('aria-label', S.LEVELS[level].set === 'dead' ? 'Sign ' + (i + 1) : c); keys[c] = b; }); }
+const buttons = S.SETS.letters.map((_, i) => { const b = document.createElement('button'); $('keys').append(b); press(b, () => { if (g) tap(g.keys[i]); }); return b; });
+let keys = {}; function label(level) { keys = {}; g.keys.forEach((c, i) => { const b = buttons[i]; b.replaceChildren(sign(c)); b.className = ''; b.setAttribute('aria-label', S.LEVELS[level].set === 'dead' ? 'Sign ' + (i + 1) : c); keys[c] = b; }); }
 addEventListener('keydown', e => { if (!g || g.phase !== 'play' || e.ctrlKey || e.metaKey || e.altKey) return; const on = document.activeElement, own = on === dials[1] ? 1 : 0, move = { ArrowLeft: [own, -2], ArrowRight: [own, 2], ArrowDown: [on === dials[0] ? 0 : 1, -2], ArrowUp: [on === dials[0] ? 0 : 1, 2] }[e.key]; if (move) { e.preventDefault(); S.turn(g, move[0], move[1]); keyed[move[0]] = performance.now() + 500; } else if (!e.repeat && keys[e.key.toUpperCase()]) { e.preventDefault(); tap(e.key.toUpperCase()); } });
 
 // ---------- the game ----------
-const INTRO = ['', 'Keep a thumb on each dial. Let go and the signal slips.', 'You need no Japanese. Find the same shape below.', 'One signal is false. Its lines have gaps.', 'One stroke changes everything. Beware of gaps.'];
+const INTRO = ['', 'Keep a thumb on each dial. Let go and the signal slips.', 'You need no Japanese. Find the same shape below.', 'No sound to guide you. The false signal has gaps.', 'New signs every time. Beware of gaps.'];
 function say(t, ms) { said = t; sayUntil = performance.now() + ms; }
 function begin(level, seed) { g = S.start(seed || 1 + Math.floor(Math.random() * 999999), level); finger = [null, null]; flash = jolt = 0; $('menu').hidden = $('end').hidden = true; $('game').hidden = false; label(level); size(); boxes(); $('trace').style.visibility = S.LEVELS[level].seconds ? '' : 'hidden'; said = ''; if (level) say(INTRO[level], 5000); }
 function menu() { g = null; $('game').hidden = $('end').hidden = true; $('menu').hidden = false; hum(); }
@@ -96,8 +98,8 @@ function end() {
   $('story').textContent = !g.level ? 'That is all there is to it. Next time the signal will not sit still.' : all ? 'Every character, and the line is clean.' : enough ? (r.traced ? 'You stayed too long, but you kept what you had.' : 'You got out before they found you.') : 'They found you before you had enough.';
   $('full').replaceChildren(...[...g.code].map((c, i) => i < r.got ? sign(c) : '\u00b7')); $('score').textContent = (g.level ? `Pay ${r.pay}, heat +${r.heat}. ` : '') + `${r.seconds} seconds, ${r.misses} wrong tap${r.misses === 1 ? '' : 's'}.`; $('onward').hidden = g.level === S.LEVELS.length - 1 || !enough;
 }
-S.LEVELS.forEach((l, i) => { const b = document.createElement('button'), t = document.createElement('b'), s = document.createElement('small'), n = document.createElement('i'), k = S.keysOf(i); t.textContent = `${i + 1}. ${l.name}`; s.textContent = l.about; n.append(...[[0, 1, 24], [18, 20, 23], [0, 5, 12], [0, 1, 2], [7, 22, 29]][i].map(j => sign(k[j]))); b.append(t, n, s); $('levels').append(b); b.onclick = () => { sound(); begin(i); }; });
-$('again').onclick = () => { sound(); begin(g.level); }; $('onward').onclick = () => { sound(); begin(g.level + 1); }; $('back').onclick = menu; press($('quit'), menu);
+S.LEVELS.forEach((l, i) => { const b = document.createElement('button'), t = document.createElement('b'), s = document.createElement('small'), n = document.createElement('i'), k = S.keysOf(i); t.textContent = `${i + 1}. ${l.name}`; s.textContent = l.about; n.append(...[[0, 1, 24], [18, 20, 23], [0, 5, 12], [0, 1, 2], [7, 22, 29]][i].map(j => sign(k[j]))); b.append(t, n, s); $('levels').append(b); choose(b, () => { sound(); begin(i); }); });
+choose($('again'), () => { sound(); begin(g.level); }); choose($('onward'), () => { sound(); begin(g.level + 1); }); choose($('back'), menu); press($('quit'), menu);
 press($('send'), () => { S.send(g); if (g.phase === 'done') end(); }); press($('sound'), () => { loud = !loud; $('sound').textContent = loud ? 'SOUND ON' : 'SOUND OFF'; $('sound').setAttribute('aria-pressed', loud); });
 
 // ---------- the screen ----------
@@ -123,7 +125,7 @@ function loop(now) {
   dials.forEach((d, i) => d.classList.toggle('hint', i === point)); if ($('say').textContent !== text) $('say').textContent = text; draw(now); hum();
 }
 requestAnimationFrame(loop);
-if (new URLSearchParams(location.search).has('test')) window.__t = { game: () => g, begin, finger: () => finger.map(f => !!f), steps: () => steps };
+if (new URLSearchParams(location.search).has('test')) window.__t = { game: () => g, begin, finger: () => finger.map(f => !!f), steps: () => steps, volume: () => au ? au.out.gain.value : null };
 })();
 </script>
 </body>

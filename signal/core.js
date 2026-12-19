@@ -19,11 +19,11 @@ const KANA = {
   'ナ': '0383 404519', 'ニ': '1272 0888', 'ヌ': '117109 2477', 'ハ': '3109 5189', 'ヒ': '000888 0473', 'フ': '018119', 'ホ': '0282 4049 2508 6588', 'マ': '018145 2467', 'ミ': '1072 1375 0789', 'ム': '400878 6489', 'メ': '7109 1277', 'モ': '1171 0484 414888',
   'ヤ': '048265 2049', 'ユ': '117168 0888', 'ヨ': '018189 0989 0585', 'ラ': '1171 048429', 'リ': '1015 707549', 'ル': '303509 505985', 'レ': '101986', 'ロ': '0181890901', 'ワ': '0502828439', 'ン': '0022 095883'
 };
-// The dead language: one upright, and five strokes that are there or not. That makes exactly 32 signs
-const STROKES = ['0022', '4022', '0343', '2406', '2446'], DEAD = {};
-for (let i = 0; i < 32; i++) DEAD[String.fromCharCode(0xE000 + i)] = ['2026', ...STROKES.filter((_, b) => i >> b & 1)].join(' ');
+// The dead language: one upright, and seven strokes that are there or not. That makes 128 signs, and a game uses 32
+const STROKES = ['0022', '4022', '0343', '2406', '2446', '0040', '0646'], DEAD = {};
+for (let i = 0; i < 128; i++) DEAD[String.fromCharCode(0xE000 + i)] = ['2026', ...STROKES.filter((_, b) => i >> b & 1)].join(' ');
 
-const FAMILIES = ['クケタ', 'コロヨユ', 'シツソン', 'ウワフラ', 'スヌメ', 'チテモ', 'ルレ', 'アマム', 'オホ', 'セヤ', 'ニエ']; // katakana that are easy to mix up
+const FAMILIES = ['クケタカ', 'コロヨユ', 'シツソンリハ', 'ウワフラ', 'スヌメ', 'チテモキナサ', 'ルレトイ', 'アマム', 'オホ', 'セヤヒ', 'ニエミ']; // katakana that are easy to mix up
 const SETS = {
   letters: [...'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'], symbols: [...'ABEFHKNPRSTXYZ234578#%&?+=$*/<>!'],
   kana: [...'アイウエオカキクケコサシスセソチトナニハヒフマミムメモラリルレロ'], twins: FAMILIES.flatMap(f => [...f]), dead: Object.keys(DEAD)
@@ -32,9 +32,9 @@ const LEVELS = [
   { name: 'FIRST CONTACT', about: 'Letters and numbers. You can\'t lose.', set: 'letters', length: 4, enough: 4, drift: 0, ghost: false, seconds: 0, wrong: 0, noise: 0.35 },
   { name: 'SLIPPING SIGNAL', about: 'Symbols too. Let go and it slips.', set: 'symbols', length: 6, enough: 4, drift: 4, ghost: false, seconds: 100, wrong: 12, noise: 0.7 },
   { name: 'FOREIGN STATION', about: 'Japanese. Match the shape.', set: 'kana', length: 6, enough: 4, drift: 4, ghost: false, seconds: 130, wrong: 12, noise: 0.8 },
-  { name: 'LOOKALIKES', about: 'Near twins, and a ghost with gaps.', set: 'twins', length: 6, enough: 4, drift: 5, ghost: true, seconds: 140, wrong: 12, noise: 0.9 },
-  { name: 'DEAD LANGUAGE', about: 'Nobody alive can read it.', set: 'dead', length: 6, enough: 4, drift: 8, ghost: true, seconds: 140, wrong: 12, noise: 1 }
-]; // drift in degrees a second, seconds until the trace finds you, wrong in percent of the trace
+  { name: 'LOOKALIKES', about: 'Near twins, a ghost, and no sound.', set: 'twins', deal: true, silent: true, length: 6, enough: 4, drift: 5, ghost: true, seconds: 140, wrong: 12, noise: 0.9 },
+  { name: 'DEAD LANGUAGE', about: 'Nobody alive can read it.', set: 'dead', deal: true, silent: true, length: 6, enough: 4, drift: 8, ghost: true, seconds: 140, wrong: 12, noise: 1 }
+]; // drift in degrees a second, seconds until the trace finds you, wrong in percent of the trace, deal: new keys every game, silent: no sound to help
 const PAY = { 4: 10, 5: 14, 6: 20 }, GRACE = 0.5, CLOSE = 8; // s before a free dial slips, degrees that count as lined up
 const wrap = a => ((a % 360) + 540) % 360 - 180; // -180 to 180
 function dice(seed) { let a = Math.imul(seed, 2654435761) >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -58,14 +58,21 @@ function place(piece, e) { // where a piece is when its dial is e degrees off
   const k = spread(e), c = Math.cos(piece.spin * k), s = Math.sin(piece.spin * k), mx = (piece.a[0] + piece.b[0]) / 2, my = (piece.a[1] + piece.b[1]) / 2, go = p => [mx + (p[0] - mx) * c - (p[1] - my) * s + piece.push[0] * k * 5, my + (p[0] - mx) * s + (p[1] - my) * c + piece.push[1] * k * 5]; return [go(piece.a), go(piece.b)];
 }
 
-const keysOf = level => SETS[LEVELS[level].set];
+const keysOf = level => SETS[LEVELS[level].set]; // everything a level can use
+function mix(a, r) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function deal(level, r) { // 32 keys in a new order, and each one has a lookalike among them
+  const all = mix([...keysOf(level)], r), out = new Set();
+  if (LEVELS[level].set === 'dead') { for (const c of all) { if (out.size === 32) break; if (out.has(c)) continue; const t = twins(c).filter(x => !out.has(x)); if (t.length) { out.add(c); out.add(t[Math.floor(r() * t.length)]); } } }
+  else { all.forEach(c => out.add(c)); for (const c of all) if (out.size > 32 && twins(c).filter(x => out.has(x)).length > 1) out.delete(c); }
+  return mix([...out], r);
+}
 function start(seed, level) {
-  const r = dice(seed), L = LEVELS[level], keys = keysOf(level), g = { seed, level, r, code: '', got: 0, dial: [0, 0], free: [0, 0], trace: 0, phase: 'play', misses: 0, time: 0 };
+  const r = dice(seed), L = LEVELS[level], keys = L.deal ? deal(level, r) : keysOf(level), g = { seed, level, r, keys, code: '', got: 0, dial: [0, 0], free: [0, 0], trace: 0, phase: 'play', misses: 0, time: 0 };
   while (g.code.length < L.length) { const c = keys[Math.floor(r() * keys.length)]; if (!g.code.includes(c)) g.code += c; } next(g); return g;
 }
 function next(g) { // a new character, always a good turn away on both dials
   const r = g.r, ch = g.code[g.got], away = () => (r() < 0.5 ? 1 : -1) * (60 + r() * 100); g.want = g.dial.map(d => d + away()); g.slip = [r() < 0.5 ? 1 : -1, r() < 0.5 ? 1 : -1]; g.pieces = shatter(ch, r); g.ghost = null;
-  if (LEVELS[g.level].ghost) { const t = twins(ch), c = t[Math.floor(r() * t.length)]; g.ghost = { ch: c, from: g.want.map(() => (r() < 0.5 ? 1 : -1) * (80 + r() * 60)), pieces: shatter(c, r).filter(p => !p.gap) }; } // a lookalike with broken lines
+  if (LEVELS[g.level].ghost) { const t = twins(ch).filter(x => g.keys.includes(x)), c = t[Math.floor(r() * t.length)]; g.ghost = { ch: c, from: g.want.map(() => (r() < 0.5 ? 1 : -1) * (80 + r() * 60)), pieces: shatter(c, r).filter(p => !p.gap) }; } // a lookalike with broken lines
 }
 const off = (g, i) => wrap(g.dial[i] - g.want[i]); // how far a dial is from the true signal
 const ghostOff = (g, i) => wrap(g.dial[i] - g.want[i] - g.ghost.from[i]); // the ghost drifts along with it
