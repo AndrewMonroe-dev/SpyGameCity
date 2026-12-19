@@ -92,6 +92,8 @@
 <script src="live-core.js"></script>
 <script src="live-style.js"></script>
 <script src="live-patrol.js"></script>
+<script src="live-traffic.js"></script>
+<script src="live-crowd.js"></script>
 <script src="ads.js"></script>
 <script src="drone.js"></script>
 <script>
@@ -202,7 +204,7 @@ function prepTile(T, d) {
   const [ox, oz] = frame.tileOrigin(T.tx, T.ty), S = frame.tileM;
   const conv = lay => { const k = S / lay.extent; return p => [ox + p[0] * k, oz + p[1] * k]; };
   // buildings live in the tile's own metres, ox, oz and q turn those into world metres
-  T.look = ST.readTile(d, T.tx, T.ty); T.ox = ox; T.oz = oz; T.q = S / T.look.own;
+  T.look = ST.readTile(d, T.tx, T.ty); LiveCrowd.places(T.look, d); T.ox = ox; T.oz = oz; T.q = S / T.look.own;
   T.chunks = T.look.chunks; T.chunks.forEach((c, i) => { const w = S / CHUNKS; c.x = ox + (i % CHUNKS + .5) * w; c.z = oz + (Math.floor(i / CHUNKS) + .5) * w; c.r = w * .75; c.group = c.detail = null; });
   T.roads = []; T.streets = []; T.pois = []; T.places = []; T.group = new THREE.Group();
 
@@ -398,13 +400,13 @@ const marker = new THREE.Group(); marker.visible = false; scene.add(marker);
 // ---------- NUA's drones, always somewhere in the streets of a city ----------
 const SEE_R = 300, STRAY = 400, drones = Array.from({ length: 28 }, () => makeDrone(THREE)); let patrols = [], patrolMs = 0; // patrols: the routes close enough to matter. STRAY: the furthest a drone gets from its own block
 for (const d of drones) scene.add(d.group);
-const clock = () => Date.now() / 1000;
+let shift = 0; const clock = () => Date.now() / 1000 + shift; // shift: only moved by the tests, to see other times of day
 function findPatrols() { // a few milliseconds of work per frame, nearest block first, until every route is known
   const list = []; let job = null;
   for (const T of tiles.values()) if (T.state === 'ready') for (let i = 0; i < T.chunks.length; i++) { const c = T.chunks[i], d = Math.hypot(c.x - shown.x, c.z - shown.z); if (!c.city || d > SEE_R + STRAY) continue;
     for (let w = 0; w < LivePatrol.PER; w++) { const r = T.look.chunks[i].routes && T.look.chunks[i].routes[w]; if (r) list.push([T, r]); else if (r === undefined && (!job || d < job.d)) job = { T: T.look, i, w, d }; } }
-  patrols = list; if (!job) return;
-  const t = performance.now(); if (job.T.graph) LivePatrol.route(job.T, job.i, job.w); else LivePatrol.ready(job.T, 4); patrolMs = Math.max(patrolMs, performance.now() - t);
+  patrols = list; if (!job) return false;
+  const t = performance.now(); if (job.T.graph) LivePatrol.route(job.T, job.i, job.w); else LivePatrol.ready(job.T, 4); patrolMs = Math.max(patrolMs, performance.now() - t); return true;
 }
 function sight(p) { // is there a clear line from the player's eye
   for (const T of tiles.values()) if (T.state === 'ready') for (let i = 1; i < 40; i++) if (ST.at(T.look, (shown.x + (p[0] - shown.x) * i / 40 - T.ox) / T.q, (shown.z + (p[2] - shown.z) * i / 40 - T.oz) / T.q, EYE_H + (p[1] - EYE_H) * i / 40)) return false;
@@ -436,6 +438,38 @@ function moveDrones() {
     else if (f.s.scan >= 0 && f.d < DETAIL_R) { const k = LivePatrol.target(f.r, f.s.leg), q = f.T.q; m = { c: [f.T.ox + k.c[0] * q, k.c[1], f.T.oz + k.c[2] * q], a: k.a, b: k.b }; f.looking = k.kind; }
     D.draw(f.pos, now + f.r.seed * 50, f.s.scan, m); });
   if (reading && !busy) readDone(now); else if (readUntil && now > readUntil) { readUntil = 0; $('read').style.display = 'none'; }
+}
+
+// ---------- traffic overhead and people in the streets. Made up, the same on every phone, nothing sent ----------
+const AIR_R = 300, WALK_R = 160, MOST_CRAFT = 50, MOST_PEOPLE = 60;
+function makeSwarm(lines, tris) { // everything that moves here goes into two lists, so it costs two draws
+  const buf = (n, names) => { const g = new THREE.BufferGeometry(); for (const k of names) { const a = new THREE.BufferAttribute(new Float32Array(n * 3), 3); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); } g.setDrawRange(0, 0); return g; };
+  const lg = buf(lines * 2, ['position', 'color']), tg = buf(tris * 3, ['position']), P = lg.attributes.position, C = lg.attributes.color, F = tg.attributes.position;
+  const mesh = new THREE.Mesh(tg, new THREE.MeshBasicMaterial({ color: 0x03090d, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })), wire = new THREE.LineSegments(lg, MAT.edge); mesh.frustumCulled = wire.frustumCulled = false; scene.add(mesh, wire);
+  let x = 0, y = 0, z = 0, ux = 0, uz = 1, n = 0, m = 0; const to = (a, p, i) => { a[i] = x - uz * p[0] + ux * p[2]; a[i + 1] = y + p[1]; a[i + 2] = z + ux * p[0] + uz * p[2]; };
+  return {
+    start() { n = m = 0; }, at(px, py, pz, u) { x = px; y = py; z = pz; ux = u[0]; uz = u[1]; },
+    line(a, b, k, f, g = f) { if (n >= lines) return; const i = n++ * 6; to(P.array, a, i); to(P.array, b, i + 3); for (let j = 0; j < 3; j++) { C.array[i + j] = k[j] * f; C.array[i + 3 + j] = k[j] * g; } },
+    tri(a, b, c) { if (m >= tris) return; const i = m++ * 9; to(F.array, a, i); to(F.array, b, i + 3); to(F.array, c, i + 6); },
+    show() { for (const [a, count] of [[P, n * 6], [C, n * 6], [F, m * 9]]) { a.updateRange.count = count || 3; a.needsUpdate = true; } lg.setDrawRange(0, n * 2); tg.setDrawRange(0, m * 3); },
+    wipe() { for (const a of [P, C, F]) { a.array.fill(0); a.updateRange.count = -1; a.needsUpdate = true; } n = m = 0; lg.setDrawRange(0, 0); tg.setDrawRange(0, 0); }, size: () => [n, m], traces: () => P.array.some(v => v) || F.array.some(v => v)
+  };
+}
+const swarm = makeSwarm(5000, 3600); let craft = [], folk = [], lifeMs = 0, lifeReady = false, lifeOn = true, lifeJob = null;
+function workLife(ms) { // works out loops for the nearest map square that still needs them, for about ms milliseconds
+  const t = performance.now(); if (LiveTraffic.ready(lifeJob, ms)) LiveCrowd.ready(lifeJob, ms - (performance.now() - t)); lifeMs = Math.max(lifeMs, performance.now() - t);
+}
+function moveLife(busy, dt) { // busy: the drones' routes already took their turn this frame
+  if (!lifeOn) return; const now = clock(); craft = []; folk = []; let job = null;
+  for (const T of tiles.values()) { if (T.state !== 'ready') continue; const K = T.look, w = K.own * T.q, far = Math.hypot(Math.max(T.ox - shown.x, 0, shown.x - T.ox - w), Math.max(T.oz - shown.z, 0, shown.z - T.oz - w)); if (far > AIR_R) continue;
+    if ((!K.traffic || (!K.crowd && far < WALK_R)) && (!job || far < job.far)) job = { K, far };
+    const px = (shown.x - T.ox) / T.q, pz = (shown.z - T.oz) / T.q, see = { x: px, z: pz, r: AIR_R + 2 }, seen = { x: px, z: pz, r: WALK_R + 2 }, close = (r, R) => r.x0 < px + R && r.x1 > px - R && r.z0 < pz + R && r.z1 > pz - R, add = (list, s, R) => { s.wx = T.ox + s.x * T.q; s.wz = T.oz + s.z * T.q; s.d = Math.hypot(s.wx - shown.x, s.wz - shown.z); if (s.d < R) list.push(s); };
+    if (K.traffic) for (const r of K.traffic) if (close(r, AIR_R)) for (const s of LiveTraffic.state(K, r, now, see)) add(craft, s, AIR_R);
+    if (K.crowd && far < WALK_R) { for (const r of K.crowd.loops) if (close(r, WALK_R)) for (const s of LiveCrowd.walkers(K, r, now, seen)) add(folk, s, WALK_R); for (const g of K.crowd.groups) if (Math.hypot(g.x - px, g.z - pz) < WALK_R) for (const s of LiveCrowd.standing(K, g, now)) add(folk, s, WALK_R); } }
+  lifeReady = !job && tiles.size > 0; lifeJob = job && job.K;
+  const byD = (a, b) => a.d - b.d; craft.sort(byD); craft.length = Math.min(craft.length, MOST_CRAFT); folk.sort(byD); folk.length = Math.min(folk.length, MOST_PEOPLE);
+  swarm.start(); for (const s of craft) { swarm.at(s.wx, s.y, s.wz, s.u); LiveTraffic.draw(swarm, s); } for (const s of folk) if (s.d > 1.2) { swarm.at(s.wx, 0, s.wz, s.u); LiveCrowd.draw(swarm, s); } swarm.show(); // nobody is drawn walking through the player's eyes
+  if (lifeJob && !busy) workLife(pending ? 3 : Math.max(8, Math.min(18, dt * 280))); // the buildings come first, then about a quarter of each frame
 }
 
 // ---------- labels ----------
@@ -548,7 +582,7 @@ function goDemo(lat, lon, hdg) {
 function off() {
   setMode('off'); stopWatch(); removeEventListener('deviceorientationabsolute', onSensor); removeEventListener('deviceorientation', onSensor);
   if (lock) { lock.release().catch(() => {}); lock = null; }
-  clearWorld(); gps.reset(); heading.reset(); patrols = []; flying = []; readClear(); for (const d of drones) d.hide();
+  clearWorld(); gps.reset(); heading.reset(); patrols = []; flying = []; readClear(); for (const d of drones) d.hide(); craft = []; folk = []; lifeReady = false; lifeJob = null; swarm.wipe();
   frame = me = target = accuracy = compassAcc = null; shown = { x: 0, z: 0 }; look = { yaw: 0, pitch: 0 }; cellKey = gpsErr = ''; sensorAt = nudge = 0;
   pending = built = 0; placed = sensorOn = absSeen = walking = movedOut = netBad = motionDenied = false;
   cellLine.visible = marker.visible = false; const a = cellLine.geometry.attributes.position; a.array.fill(0); a.needsUpdate = true;
@@ -599,7 +633,8 @@ addEventListener('resize', resize); resize();
 let last = 0, frames = 0, secAt = -1e9, yaw = 0; const tgt = new THREE.Vector3();
 function loop(now) {
   requestAnimationFrame(loop);
-  if (document.hidden || now - last < 1000 / 30 - 2) return;
+  if (document.hidden) return;
+  if (now - last < 1000 / 30 - 2) { if (lifeJob && !pending && mode !== 'off') workLife(7); return; } // the gap between two pictures is free time
   const dt = Math.min(.1, (now - last) / 1000); last = now; frames++;
   const tick = now - secAt > 1000;
   if (mode !== 'off' && me) {
@@ -623,7 +658,7 @@ function loop(now) {
     if (tick) { streamTiles(now); chooseLabels(); updateCell(); }
     streamChunks();
     groundMat.uniforms.t.value = now / 1000 % 3600; MAT.beacon.opacity = now % 1600 < 800 ? 1 : .15;
-    findPatrols(); moveDrones();
+    moveLife(findPatrols(), dt); moveDrones();
     renderer.render(scene, camera); drawLabels(innerWidth, innerHeight);
     hdgNow = ((-yaw / RAD) % 360 + 360) % 360; $('strip').style.transform = `translateX(${(100 - 400 - hdgNow / 360 * 400 - 12.5).toFixed(1)}px)`;
   } else if (tick) renderer.render(scene, camera);
@@ -633,6 +668,8 @@ requestAnimationFrame(loop);
 
 // test hooks, only with ?test in the address
 if (new URLSearchParams(location.search).has('test')) window.__t = {
+  life: () => ({ ready: lifeReady, ms: Math.round(lifeMs), size: swarm.size(), craft: craft.map(s => ({ id: s.id, d: s.d, pos: [s.wx, s.y, s.wz], u: s.u })), folk: folk.map(s => ({ id: s.id, d: s.d, pos: [s.wx, 0, s.wz], u: s.u, inside: !!buildingAt(s.wx, s.wz) })) }),
+  lifeTraces: () => swarm.traces(), lifeSwitch: v => { lifeOn = v; if (!v) swarm.wipe(); }, hour: h => { const T = [...tiles.values()].find(T => T.state === 'ready').look; shift += (h - LiveTraffic.hourAt(T, clock())) * 3600; },
   camera, buildingAt, wallDist, frame: () => frame, flying: () => flying.map(f => ({ id: f.r.id, d: f.d, pos: f.pos, looking: f.looking || null, inside: !!buildingAt(f.pos[0], f.pos[2]) && !!ST.at(f.T.look, f.s.x, f.s.z, f.s.y) })), patrolMs: () => Math.round(patrolMs), face: p => { look.yaw = Math.atan2(-(p[0] - shown.x), -(p[2] - shown.z)); look.pitch = Math.atan2(p[1] - EYE_H, Math.hypot(p[0] - shown.x, p[2] - shown.z)); }, sight, put: (x, z) => { me = { x, z }; shown.x = x; shown.z = z; }, reading: () => reading && reading.id, traces: () => rolled.size, turn: h => { look.yaw = -h * RAD; },
   sums: () => Object.fromEntries([...tiles.values()].flatMap(T => (T.chunks || []).map((c, i) => [T.key + '/' + i, c.sum, c.group]).filter(c => c[2]).map(c => c.slice(0, 2)))),
   seen: () => { let doors = 0, ads = 0, city = 0; for (const T of tiles.values()) for (const c of T.chunks || []) { if (c.detail) { doors += c.doors; ads += c.ads; } if (c.city) city++; } return { doors, ads, city, slowestMs: Math.round(slowest) }; },

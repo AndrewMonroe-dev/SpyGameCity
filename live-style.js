@@ -59,7 +59,7 @@ function readTile(d, tx, ty) {
       const c = f.type === 2 && roadClass(f.props); if (c !== 'main' && c !== 'street' && c !== 'service') continue;
       for (const g of f.geom) for (let i = 0; i < g.length - 1; i++) {
         const a = [g[i][0] * s, g[i][1] * s], b = [g[i + 1][0] * s, g[i + 1][1] * s], l = len(a, b); if (l < 0.01) continue;
-        T.segs.push([a[0], a[1], b[0], b[1], c === 'service' ? 30 : 0]); // an alley counts as 30 m further away when choosing a front door
+        T.segs.push([a[0], a[1], b[0], b[1], c === 'service' ? 30 : 0, c === 'main' ? 5.5 : 3.75]); // the last is half the road's width. An alley counts as 30 m further away when choosing a front door
         // street advertising: projected on the road or hanging in the air above it
         if (c === 'service' || l < 20) continue;
         const m = lerp(a, b, 0.5), kx = tx * E + g[i][0] + g[i + 1][0], ky = ty * E + g[i][1] + g[i + 1][1];

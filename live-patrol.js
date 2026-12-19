@@ -25,8 +25,11 @@ function ready(T, ms) { // works on the network for about ms milliseconds, true 
   if (T.graph) return true; const end = performance.now() + ms, work = T.graphWork = T.graphWork || build(T);
   do if (work.next().done) { T.graphWork = null; return true; } while (performance.now() < end); return false;
 }
-function* build(T) { // stops for breath at every yield
-  const S = T.segs.filter(s => !s[4]).map(s => clip(s, T.own)).filter(Boolean), cut = S.map(() => [0, 1]), G = 40, grid = new Map();
+function* build(T) { T.graph = yield* network(T, (A, B, l) => {
+  const list = around(T, A.x, A.z, B.x, B.z); if (list.length) for (let k = 0, m = Math.ceil(l / 2); k <= m; k++) if (!free(T, A.x + (B.x - A.x) * k / m, A.z + (B.z - A.z) * k / m, list)) return false; return true; }); }
+// Corners joined by streets, also used by live-traffic.js. open(A, B, length) says whether a street may be used
+function* network(T, open) { // stops for breath at every yield
+  const S = T.segs.filter(s => !s[4]).map(s => { const c = clip(s, T.own); return c && [...c, s[5]]; }).filter(Boolean), cut = S.map(() => [0, 1]), G = 40, grid = new Map();
   S.forEach((s, i) => { for (let a = Math.floor((Math.min(s[0], s[2]) - 2) / G); a <= Math.floor((Math.max(s[0], s[2]) + 2) / G); a++) for (let b = Math.floor((Math.min(s[1], s[3]) - 2) / G); b <= Math.floor((Math.max(s[1], s[3]) + 2) / G); b++) { const k = a * 4096 + b; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(i); } });
   const seen = new Set(); yield;
   for (const list of grid.values()) { yield; for (let m = 0; m < list.length; m++) for (let n = m + 1; n < list.length; n++) {
@@ -41,9 +44,9 @@ function* build(T) { // stops for breath at every yield
     const k = a * 8192 + b; if (!near.has(k)) near.set(k, []); near.get(k).push(nodes.length); nodes.push({ x, z, to: [] }); return nodes.length - 1; };
   for (let i = 0; i < S.length; i++) { yield; const s = S[i], at = t => [s[0] + (s[2] - s[0]) * t, s[1] + (s[3] - s[1]) * t], c = cut[i].sort((a, b) => a - b);
     for (let j = 0; j < c.length - 1; j++) { const a = node(...at(c[j])), b = node(...at(c[j + 1])); if (a === b || nodes[a].to.some(e => e.n === b)) continue;
-      const A = nodes[a], B = nodes[b], l = hyp(B.x - A.x, B.z - A.z), list = around(T, A.x, A.z, B.x, B.z); let ok = true; if (list.length) for (let k = 0, m = Math.ceil(l / 2); k <= m && ok; k++) ok = free(T, A.x + (B.x - A.x) * k / m, A.z + (B.z - A.z) * k / m, list);
-      if (ok) { A.to.push({ n: b, l }); B.to.push({ n: a, l }); } } }
-  T.graph = nodes;
+      const A = nodes[a], B = nodes[b], l = hyp(B.x - A.x, B.z - A.z);
+      if (open(A, B, l)) { A.to.push({ n: b, l, w: s[4] }); B.to.push({ n: a, l, w: s[4] }); } } }
+  return nodes;
 }
 
 // ---------- one loop through the streets, starting in one city block ----------
@@ -127,5 +130,5 @@ function playerMark(p, pos) { // head to toe, just in front of the player on the
   const dx = pos[0] - p.x, dz = pos[2] - p.z, l = hyp(dx, dz), u = l > 0.01 ? [dx / l, dz / l] : [0, -1];
   return { c: [p.x + u[0] * 0.6, 1, p.z + u[1] * 0.6], a: [-u[1] * 0.55, 0, u[0] * 0.55], b: [0, 0.95, 0] };
 }
-return { ready, route, state, target, stop, couldRead, reads, playerMark, PER, SPEED, CHANCE, REACH };
+return { network, ready, route, state, target, stop, couldRead, reads, playerMark, PER, SPEED, CHANCE, REACH };
 });

@@ -53,7 +53,18 @@ function truth(hdg, b, g) {
         ok('drones glide, no jumps', w.fastest > 1 && w.fastest < 4.5, 'fastest ' + w.fastest.toFixed(1) + ' m/s'); ok('no drone inside a building', w.inside === 0); ok('drones scan things', Object.keys(w.kinds).length > 0, Object.keys(w.kinds).join(', '));
         if (await until(p, () => { const t = window.__t, f = t.flying().find(f => f.looking && f.d > 12 && f.d < 70 && t.sight(f.pos)); if (f) t.face(f.pos); return !!f; }, null, 120000)) { await frames(p, 30); await p.screenshot({ path: path.join(OUT, c.toLowerCase() + '-drone.png') }); console.log('picture of a scan taken'); } else console.log('no scan in plain sight for a picture');
       }
-      await p.click('#bOff'); const z = await st(p);
+      { // traffic overhead and people, at half past five in the afternoon and at three in the morning
+        const town = c === 'DEWITT'; ok('traffic and people get worked out', await until(p, () => window.__t.life().ready, null, 90000), 'longest bite ' + await p.evaluate(() => window.__t.life().ms) + ' ms');
+        await p.evaluate(() => { window.__t.hour(17.5); window.__t.put(0, 0); }); await frames(p, 3);
+        const v = await p.evaluate(() => new Promise(done => { const t = window.__t, r = { craft: 0, folk: 0, low: 99, inside: 0, drop: 0, fastAir: 0, fastFoot: 0, n: 0 }, last = {}, end = performance.now() + 8000;
+          (function look() { const now = performance.now(), l = t.life(); r.n++; r.craft += l.craft.length; r.folk += l.folk.length; for (const s of [...l.craft, ...l.folk]) { if (!s.pos.every(Number.isFinite)) r.drop++; const q = last[s.id], air = s.pos[1] > 0; if (air) r.low = Math.min(r.low, s.pos[1]); else r.inside += s.inside; if (!q) last[s.id] = { t: now, p: s.pos }; else if (now - q.t > 900) { const v = Math.hypot(s.pos[0] - q.p[0], s.pos[2] - q.p[2]) / (now - q.t) * 1000; if (air) r.fastAir = Math.max(r.fastAir, v); else r.fastFoot = Math.max(r.fastFoot, v); last[s.id] = { t: now, p: s.pos }; } }
+            now < end ? setTimeout(look, 100) : done(r); })(); }));
+        const nc = v.craft / v.n, nf = v.folk / v.n; ok('craft overhead', town ? nc >= 2 && nc <= 14 : nc >= 20 && nc <= 50, nc.toFixed(1) + ' within 300 m'); ok('all of it high above the street', v.low > 11.5, 'lowest ' + v.low.toFixed(1) + ' m'); ok('people in the streets', town ? nf >= 4 && nf <= 30 : nf >= 25 && nf <= 60, nf.toFixed(1) + ' within 160 m'); ok('nobody inside a building', v.inside === 0 && v.drop === 0); ok('craft and people glide, no jumps', v.fastAir > 3 && v.fastAir < 13 && v.fastFoot > 0.8 && v.fastFoot < 3, v.fastAir.toFixed(1) + ' and ' + v.fastFoot.toFixed(1) + ' m/s');
+        await p.evaluate(() => { const t = window.__t, s = t.life().folk.filter(s => s.d > 5 && s.d < 45 && t.sight([s.pos[0], 1.5, s.pos[2]]))[0]; if (s) t.face([s.pos[0], 2.6, s.pos[2]]); }); await shot(p, c.toLowerCase() + '-people');
+        await p.evaluate(() => { const t = window.__t, s = t.life().craft.filter(s => s.d > 14 && s.d < 120 && t.sight(s.pos))[0]; if (s) t.face(s.pos); }); await shot(p, c.toLowerCase() + '-traffic');
+        await p.evaluate(() => window.__t.hour(3)); await frames(p, 3); const q = await p.evaluate(() => { const l = window.__t.life(); return [l.craft.length, l.folk.length]; }); ok('quiet at three in the morning', q[0] < nc * 0.6 + 1 && q[1] <= 3, q.join(' craft, ') + ' people');
+      }
+      await p.click('#bOff'); const z = await st(p); ok('OFF wipes traffic and people', await p.evaluate(() => { const t = window.__t, l = t.life(); return !t.lifeTraces() && !l.craft.length && !l.folk.length; }));
       ok('OFF wipes position and map', z.me === null && z.tiles.length === 0 && z.shown.x === 0 && z.mode === 'off', JSON.stringify(z.mem));
     }
     await p.context().close();
