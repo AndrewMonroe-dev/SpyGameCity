@@ -143,7 +143,8 @@ function audio() {
 }
 function chirp() { const a = audio(); if (!a) return; const t = a.c.currentTime; for (const [f, at] of [[1568, 0], [2093, 0.09]]) { const o = a.c.createOscillator(), g = a.c.createGain(); o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0, t + at); g.gain.linearRampToValueAtTime(0.06, t + at + 0.01); g.gain.exponentialRampToValueAtTime(0.001, t + at + 0.12); o.connect(g).connect(a.c.destination); o.start(t + at); o.stop(t + at + 0.15); } if (navigator.vibrate) navigator.vibrate([60, 40, 60]); }
 const CLIPS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'att', 'call', 'end', 'rep'];
-function loadClips() { const a = audio(); if (!a) return Promise.resolve(); if (!a.loading) a.loading = Promise.all(CLIPS.map(k => fetch('voice/' + k + '.wav').then(r => r.arrayBuffer()).then(b => new Promise((ok, no) => a.c.decodeAudioData(b, ok, no))).then(buf => { a.clips[k] = buf; }).catch(() => {}))); return a.loading; }
+const get = (u, tries = 3) => fetch(u).then(r => { if (!r.ok) throw new Error(r.status); return r; }).catch(e => (tries > 1 ? new Promise(w => setTimeout(w, 800)).then(() => get(u, tries - 1)) : Promise.reject(e))); // a busy server gets two more tries
+function loadClips() { const a = audio(); if (!a) return Promise.resolve(); if (!a.loading) a.loading = Promise.all(CLIPS.map(k => get('voice/' + k + '.wav').then(r => r.arrayBuffer()).then(b => new Promise((ok, no) => a.c.decodeAudioData(b, ok, no))).then(buf => { a.clips[k] = buf; }).catch(() => {}))); return a.loading; }
 const RATE = 1.32; // how far the voice is pitched up. High and flat, like the old machines
 function station(a, i) { // one station's sound path: thin radio band, a waver, slow fading, a faint carrier hum
   const c = a.c, inp = c.createGain(), hp = c.createBiquadFilter(), lp = c.createBiquadFilter(), crush = c.createWaveShaper(), wav = c.createGain(), fade = c.createGain(), out = c.createGain();
