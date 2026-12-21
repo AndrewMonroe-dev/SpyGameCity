@@ -54,10 +54,14 @@
   #start .row { display:flex; gap:8px; } #start .row button { flex:1; }
   #start .sub { margin:10px 0 0; font-size:10px; letter-spacing:.12em; opacity:.7; }
   #start #msg { color:var(--amb); min-height:1.5em; }
-  #drop { position:fixed; left:12px; right:12px; bottom:calc(66px + env(safe-area-inset-bottom)); padding:10px 12px; border:1px solid var(--amb); background:rgba(16,10,0,.85); color:var(--amb); font-size:12px; letter-spacing:.08em; line-height:1.5; text-align:center; display:none; }
-  #drop b { color:#fff; } #drop .meter { height:6px; background:#2a1d05; margin-top:6px; } #drop .meter i { display:block; height:100%; width:0; background:var(--grn); }
-  #drop a { display:inline-block; margin-top:8px; padding:10px 18px; border:1px solid var(--grn); color:var(--grn); text-decoration:none; font-weight:600; }
-  body.dropmode #drop { display:block; } body.dropmode #drop:empty { display:none; } body.dropmode.off #drop { display:none; } body.dropmode .attr, body.dropmode .fps { bottom:calc(150px + env(safe-area-inset-bottom)); }
+  #drop { position:fixed; left:12px; right:12px; bottom:calc(60px + env(safe-area-inset-bottom)); padding:4px 8px; border:1px solid rgba(255,176,32,.55); border-radius:3px; background:rgba(16,10,0,.72); color:var(--amb); font-size:11px; letter-spacing:.08em; line-height:1.4; display:none; pointer-events:none; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #drop b { color:#fff; } #drop .r { float:right; margin-left:8px; } #drop .r.hot { color:var(--red); } #drop .meter { height:3px; background:#2a1d05; margin-top:3px; } #drop .meter i { display:block; height:100%; width:0; background:var(--grn); }
+  #drop a { pointer-events:auto; display:inline-block; margin-top:6px; padding:8px 16px; border:1px solid var(--grn); color:var(--grn); font-weight:600; text-decoration:none; } #drop.end { padding:8px; text-align:center; white-space:normal; }
+  body.dropmode #drop { display:block; } body.dropmode #drop:empty { display:none; } body.dropmode.off #drop { display:none; } body.dropmode .attr, body.dropmode .fps { bottom:calc(92px + env(safe-area-inset-bottom)); }
+  #sms { position:fixed; left:50%; top:calc(150px + env(safe-area-inset-top)); transform:translateX(-50%); width:min(86vw, 380px); padding:9px 12px; border:1px solid var(--cy); border-left-width:3px; border-radius:3px; background:rgba(2,14,18,.92); color:#fff; font-size:13px; line-height:1.45; display:none; z-index:3; }
+  #sms b { color:var(--cy); font-size:11px; letter-spacing:.12em; } #sms.urgent { border-color:var(--amb); } #sms.urgent b { color:var(--amb); } #sms .row { display:flex; gap:8px; margin-top:8px; } #sms .row button { flex:1; padding:9px 0; }
+  #mark { position:fixed; inset:0; z-index:4; display:none; flex-direction:column; align-items:center; justify-content:center; gap:10px; padding:16px; background:rgba(2,4,7,.9); text-align:center; font-size:12px; letter-spacing:.08em; color:var(--amb); }
+  #mark canvas { width:min(78vw, 46vh); height:min(78vw, 46vh); border:1px dashed var(--amb); border-radius:6px; background:#0b0d0e; touch-action:none; } #mark .row { display:flex; gap:8px; width:min(78vw, 46vh); } #mark .row button { flex:1; padding:12px 0; }
   .live-only, .demo-only { display:none; } body.live .live-only, body.demo .demo-only { display:block; }
 </style>
 </head>
@@ -74,6 +78,8 @@
 <div class="fps" id="fps"></div>
 <div class="attr"><a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">&copy; OpenMapTiles</a><br>Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div>
 <div id="drop" role="status"></div>
+<div id="sms" role="alert"></div>
+<div id="mark"><div>LEAVE YOUR MARK ON THE POST<br><span class="dim">DRAW THE CHALK MARK FROM YOUR ORDERS, IN ONE LINE</span></div><canvas id="chalk"></canvas><div class="row"><button id="mWipe">WIPE</button><button id="mDone" class="go">LEAVE IT</button></div></div>
 <div class="bar">
   <button id="bEye" class="on">EYE</button>
   <button id="bHigh">HIGH</button>
@@ -411,25 +417,74 @@ const Q = new URLSearchParams(location.search), DROP = Q.has('drop'), FAST = Q.h
 const beacon = new THREE.Group(); beacon.visible = false; scene.add(beacon);
 { const m = lineMat(0xffb020, 0.9), r = new THREE.Mesh(new THREE.RingGeometry(5, 6, 40), new THREE.MeshBasicMaterial({ color: 0xffb020, transparent: true, opacity: .8, side: THREE.DoubleSide, depthWrite: false })); r.rotation.x = -Math.PI / 2; r.position.y = .3;
   beacon.add(r, new THREE.LineSegments(geo([0, 0, 0, 0, 60, 0, -1.5, 0, 0, -1.5, 60, 0, 1.5, 0, 0, 1.5, 60, 0]), m)); }
-let spot = null, held = { t: 0, done: false }, dropSaid = '';
+// The plan for today comes from the day page in the address: the sign-off, the mark, whether the orders were the enemy's, the lead
+const PLAN = { sign: Q.get('sign') || '', fakeSign: Q.get('fakeSign') || '', mark: Q.get('mark') || '', trap: Q.get('trap') === '1', strong: Q.get('strong') === '1', from: (Q.get('from') || 'WREN,MOTH,BISHOP').split(','), heat: +Q.get('heat') || 0 };
+const TAILED = PLAN.trap || SpyDay.hash(DAYKEY + 'tail') % 100 < 45 + PLAN.heat * 8, NEED = PLAN.trap ? 3 : 2; // the enemy's orders always put a tail on you
+let spot = null, held = { t: 0, done: false }, dropSaid = '', tail = LiveDrop.makeTail(TAILED, NEED), tailSay = 'none', first = null, seen = 0, eyes = false, blown = null, finished = false;
+let change = null, spoofSent = false, warned = false, texts = [], marking = false, mark = null, smsTimer = 0, tailFig = null;
 const saved = () => { try { const v = JSON.parse(localStorage.getItem('spyday.spot')); return v && v.day === DAYKEY ? v : null; } catch { return null; } };
-function dropText(html) { if (html !== dropSaid) { dropSaid = html; $('drop').innerHTML = html; } }
+const escH = t => String(t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+function dropText(html, end) { if (html !== dropSaid) { dropSaid = html; $('drop').innerHTML = html; $('drop').classList.toggle('end', !!end); } }
+// texts from partners. A chirp, and urgent ones are read out so nobody has to look down while walking
+let ping = null, asking = false;
+function chirp() { try { ping = ping || new (window.AudioContext || window.webkitAudioContext)(); if (ping.state !== 'running') ping.resume(); const t = ping.currentTime; for (const [f, at] of [[1568, 0], [2093, 0.09]]) { const o = ping.createOscillator(), g = ping.createGain(); o.frequency.value = f; g.gain.setValueAtTime(0, t + at); g.gain.linearRampToValueAtTime(0.07, t + at + 0.01); g.gain.exponentialRampToValueAtTime(0.001, t + at + 0.12); o.connect(g).connect(ping.destination); o.start(t + at); o.stop(t + at + 0.15); } } catch { /* no sound */ } if (navigator.vibrate) navigator.vibrate([60, 40, 60]); }
+function sms(from, body, urgent, choices) {
+  texts.push({ from, body, urgent: !!urgent }); chirp(); if (asking && !choices) return; // a text that needs an answer stays up until it gets one
+  clearTimeout(smsTimer); const el = $('sms'); asking = !!choices; el.className = urgent ? 'urgent' : ''; el.innerHTML = '<b>' + escH(from) + '</b><br>' + escH(body);
+  if (choices) { const row = document.createElement('div'); row.className = 'row'; for (const [label, f] of choices) { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { asking = false; f(); el.style.display = 'none'; }; row.append(b); } el.append(row); }
+  else smsTimer = setTimeout(() => { el.style.display = 'none'; }, 14000);
+  el.style.display = 'block'; if (urgent && !FAST && 'speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(from + '. ' + body); u.rate = 1.05; speechSynthesis.cancel(); speechSynthesis.speak(u); }
+}
+function allSpots() { const all = [...tiles.values()].filter(T => T.spots); return { spots: all.flatMap(T => T.spots), quiet: all.flatMap(T => T.quiet) }; }
+function finish() { // the result goes back to HQ. Only the name of a public place, never a position
+  if (finished) return; finished = true; marking = false; asking = false; $('mark').style.display = 'none'; $('sms').style.display = 'none';
+  const res = { day: DAYKEY, name: spot.n, blown, tail: !tail.on ? 'none' : tail.lost ? 'shaken' : 'stayed', spoof: change ? LiveDrop.spoofResult(change.real, change.followed) : null, mark: mark ? 'right' : 'wrong', seen, texts, at: Date.now() };
+  localStorage.setItem('spyday.drop', JSON.stringify(res));
+  dropText((blown ? 'DROP BLOWN AT <b>' + escH(spot.n) + '</b>' : 'PACKAGE LEFT AT <b>' + escH(spot.n) + '</b>. MARK CHALKED.') + '<br><a href="day/' + (FAST ? '?fast' : '') + '">RETURN TO HQ</a>', true);
+}
 function dropTick(dt) {
+  if (finished) return;
   if (!spot) { const s = saved(); if (s) { const [x, z] = frame.toLocal(s.lat, s.lon); spot = { n: s.n, x, z }; }
-    else if (tiles.size && [...tiles.values()].every(T => T.state === 'ready' || T.state === 'failed')) { const all = [...tiles.values()].filter(T => T.spots), c = LiveDrop.choose(all.flatMap(T => T.spots), all.flatMap(T => T.quiet), me, DAYKEY);
-      if (!c) return dropText('No public drop spot within walking distance here.'); const [lat, lon] = frame.toGeo(c.x, c.z); spot = c; localStorage.setItem('spyday.spot', JSON.stringify({ day: DAYKEY, n: c.n, lat, lon })); }
-    if (!spot) return dropText('Looking for a safe public drop spot...'); }
+    else if (tiles.size && [...tiles.values()].every(T => T.state === 'ready' || T.state === 'failed')) { const a = allSpots(), c = LiveDrop.choose(a.spots, a.quiet, me, DAYKEY);
+      if (!c) return dropText('NO PUBLIC DROP SPOT WITHIN WALKING DISTANCE HERE'); const [lat, lon] = frame.toGeo(c.x, c.z); spot = c; localStorage.setItem('spyday.spot', JSON.stringify({ day: DAYKEY, n: c.n, lat, lon })); }
+    if (!spot) return dropText('FINDING A SAFE PUBLIC DROP SPOT...'); }
+  if (marking) return;
   beacon.visible = true; beacon.position.set(spot.x, 0, spot.z);
   const dx = spot.x - me.x, dz = spot.z - me.z, d = Math.hypot(dx, dz), at = d <= LiveDrop.radius(mode === 'live' ? accuracy : 0), [la, lo] = frame.toGeo(me.x, me.z);
-  const watched = flying.some(f => f.d < 60 && sight(f.pos)), dark = !FAST && !SpyDay.daylight(la, lo, new Date()), was = held.done, st = LiveDrop.hold(held, dt, at, watched, dark), esc = t => t.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
-  if (held.done && !was) localStorage.setItem('spyday.drop', JSON.stringify({ day: DAYKEY, name: spot.n, at: Date.now() }));
-  const name = '<b>' + esc(spot.n) + '</b>';
-  dropText(st === 'done' ? 'PACKAGE LEFT AT ' + name + '. TOMORROW\'S PAD COLLECTED.<br><a href="day/' + (FAST ? '?fast' : '') + '">RETURN TO HQ</a>'
-    : st === 'dark' ? 'TOO DARK. FIELD JOBS RUN IN DAYLIGHT ONLY.' : st === 'watched' ? 'NUA DRONE WATCHING. WAIT UNTIL IT MOVES ON.'
-    : st === 'hold' ? 'HOLD STILL AT ' + name + ' // LEAVING THE PACKAGE<div class="meter"><i style="width:' + Math.round(held.t / LiveDrop.HOLD * 100) + '%"></i></div>'
-    : 'DEAD DROP // ' + name + '<br>' + Math.round(d) + ' M ' + LiveDrop.compass(dx, dz) + (dark ? ' // AFTER DARK, IT WILL HAVE TO WAIT' : ''));
+  if (first === null) { first = d; if (tail.on && PLAN.strong) { warned = true; sms(PLAN.from[0], 'Heads up. Someone picked you up outside your place, grey coat. ' + NEED + ' sharp turns they do not expect will lose them. ' + PLAN.sign + '.', true); } }
+  // the tail
+  tailSay = LiveDrop.tailStep(tail, me);
+  if (tail.on && !warned && tail.walked >= LiveDrop.STARTS) { warned = true; sms(PLAN.from[0], 'Grey coat, about ' + LiveDrop.GAP + ' m behind you. Lose them before the drop: ' + NEED + ' sharp turns. ' + PLAN.sign + '.', true); }
+  if (tailSay === 'lost' && !tail.told) { tail.told = true; sms(PLAN.from[0], 'They lost you. You are clean. ' + PLAN.sign + '.', false); }
+  // the change of plan, about halfway. Real ones carry today's sign-off, theirs does not
+  if (!spoofSent && first > 80 && d < first * 0.55) { spoofSent = true; const a = allSpots(), alt = a.spots.filter(s => s.n !== spot.n && !a.quiet.some(q => Math.hypot(q.x - s.x, q.z - s.z) < LiveDrop.AWAY)).map(s => ({ s, k: Math.hypot(s.x - spot.x, s.z - spot.z) })).filter(o => o.k > 40 && o.k < 400).sort((p, q) => p.k - q.k)[0];
+    if (alt) { const real = LiveDrop.realChange(DAYKEY); change = { real, followed: false, alt: alt.s };
+      sms(PLAN.from[1] || PLAN.from[0], 'Change of plan. Drop moved to ' + alt.s.n + '. ' + (real ? PLAN.sign : PLAN.fakeSign) + '.', false, [['GO TO ' + alt.s.n.toUpperCase().slice(0, 18), () => { change.followed = true; spot = change.alt; held = { t: 0, done: false }; const [lat, lon] = frame.toGeo(spot.x, spot.z); localStorage.setItem('spyday.spot', JSON.stringify({ day: DAYKEY, n: spot.n, lat, lon })); }], ['IGNORE IT', () => {}]]); } }
+  // drones: one that sees you holding resets the drop, a second blows it
+  const near = flying.filter(f => sight(f.pos)).reduce((m, f) => Math.min(m, f.d), Infinity), watched = near < 60;
+  const dark = !FAST && !SpyDay.daylight(la, lo, new Date()), st = LiveDrop.hold(held, dt, at, watched, dark);
+  if (st === 'watched' && !eyes) { seen++; held.t = 0; } eyes = st === 'watched';
+  blown = LiveDrop.judge({ tail: tailSay, holding: st === 'hold' || st === 'watched', seen });
+  if (!blown && held.done && change && change.followed && !change.real) blown = 'spoof';
+  if (blown) return finish();
+  if (held.done) { marking = true; $('mark').style.display = 'flex'; chalkClear(); return; }
+  const name = '<b>' + escH(spot.n) + '</b>', side = (tail.on && !tail.lost && tail.walked >= LiveDrop.STARTS ? '<span class="r hot">TAIL ' + tail.turns + '/' + NEED + '</span>' : '') + (PLAN.strong && near < 400 ? '<span class="r' + (near < 90 ? ' hot' : '') + '">DRONE ' + Math.round(near) + ' M</span>' : '');
+  dropText(st === 'dark' ? 'TOO DARK. FIELD JOBS RUN IN DAYLIGHT ONLY.'
+    : st === 'watched' ? side + 'DRONE SAW YOU // ' + seen + ' OF ' + LiveDrop.SEEN_MAX + ' // WAIT FOR IT TO PASS'
+    : st === 'hold' ? side + 'HOLD STILL // ' + name + '<div class="meter"><i style="width:' + Math.round(held.t / LiveDrop.HOLD * 100) + '%"></i></div>'
+    : side + 'DROP // ' + name + ' // ' + Math.round(d) + ' M ' + LiveDrop.compass(dx, dz) + (dark ? ' // AFTER DARK' : ''));
 }
-if (DROP) { document.body.classList.add('dropmode'); document.querySelector('#start h1').textContent = 'DEAD DROP'; document.querySelector('#start p').textContent = 'Walk to the public spot your handler picked, then hold still there for ten seconds to leave the package. Tomorrow\'s pad waits for you there.'; }
+// the chalk mark: one line drawn with a finger, read when LEAVE IT is pressed. The game does not say if it was right
+const chalk = $('chalk'), cx2 = chalk.getContext('2d'); let line = [], drawing = false;
+function chalkClear() { const r = Math.min(devicePixelRatio || 1, 2), b = chalk.getBoundingClientRect(); chalk.width = b.width * r; chalk.height = b.height * r; cx2.setTransform(r, 0, 0, r, 0, 0); cx2.clearRect(0, 0, b.width, b.height); line = []; }
+const chalkAt = e => { const b = chalk.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+chalk.addEventListener('pointerdown', e => { e.preventDefault(); chalkClear(); drawing = true; try { chalk.setPointerCapture(e.pointerId); } catch { /* gone */ } line.push(chalkAt(e)); });
+chalk.addEventListener('pointermove', e => { if (!drawing) return; const p = chalkAt(e), q = line[line.length - 1]; line.push(p); cx2.strokeStyle = 'rgba(235,240,240,.85)'; cx2.lineWidth = 7; cx2.lineCap = 'round'; cx2.beginPath(); cx2.moveTo(q[0], q[1]); cx2.lineTo(p[0], p[1]); cx2.stroke(); });
+for (const n of ['pointerup', 'pointercancel']) chalk.addEventListener(n, () => { drawing = false; });
+$('mWipe').onclick = chalkClear;
+function leaveMark(pts) { mark = LiveDrop.markRight(pts, PLAN.mark); finish(); }
+$('mDone').onclick = () => { if (line.length < 5) return; leaveMark(line); };
+if (DROP) { document.body.classList.add('dropmode'); document.querySelector('#start h1').textContent = 'DEAD DROP'; document.querySelector('#start p').textContent = 'Walk to the public spot your handler picked, hold still there ten seconds, then chalk the mark from your orders. Someone may follow you, and partners will text you on the way. Stop walking to read them.'; }
 
 // ---------- NUA's drones, always somewhere in the streets of a city ----------
 const SEE_R = 300, STRAY = 400, drones = Array.from({ length: 28 }, () => makeDrone(THREE)); let patrols = [], patrolMs = 0; // patrols: the routes close enough to matter. STRAY: the furthest a drone gets from its own block
@@ -502,6 +557,7 @@ function moveLife(busy, dt) { // busy: the drones' routes already took their tur
     if (K.crowd && far < WALK_R) { for (const r of K.crowd.loops) if (close(r, WALK_R)) for (const s of LiveCrowd.walkers(K, r, now, seen)) add(folk, s, WALK_R); for (const g of K.crowd.groups) if (Math.hypot(g.x - px, g.z - pz) < WALK_R) for (const s of LiveCrowd.standing(K, g, now)) add(folk, s, WALK_R); } }
   lifeReady = !job && tiles.size > 0; lifeJob = job && job.K;
   const byD = (a, b) => a.d - b.d; craft.sort(byD); craft.length = Math.min(craft.length, MOST_CRAFT); folk.sort(byD); folk.length = Math.min(folk.length, MOST_PEOPLE);
+  tailFig = DROP && !finished ? LiveDrop.tailAt(tail) : null; if (tailFig) folk.push({ id: 'tail', wx: tailFig.x, wz: tailFig.z, d: Math.hypot(tailFig.x - shown.x, tailFig.z - shown.z), u: tailFig.u, step: tail.walked * 2.2, sway: 0, size: 1.04, coat: true, tint: 2, fade: 1 }); // the grey coat, on your own path
   swarm.start(); for (const s of craft) { swarm.at(s.wx, s.y, s.wz, s.u); LiveTraffic.draw(swarm, s); } for (const s of folk) if (s.d > 1.2) { swarm.at(s.wx, 0, s.wz, s.u); LiveCrowd.draw(swarm, s); } swarm.show(); // nobody is drawn walking through the player's eyes
   if (lifeJob && !busy) workLife(pending ? 3 : Math.max(8, Math.min(18, dt * 280))); // the buildings come first, then about a quarter of each frame
 }
@@ -619,7 +675,7 @@ function off() {
   clearWorld(); gps.reset(); heading.reset(); patrols = []; flying = []; readClear(); for (const d of drones) d.hide(); craft = []; folk = []; lifeReady = false; lifeJob = null; swarm.wipe();
   frame = me = target = accuracy = compassAcc = null; shown = { x: 0, z: 0 }; look = { yaw: 0, pitch: 0 }; cellKey = gpsErr = ''; sensorAt = nudge = 0;
   pending = built = 0; placed = sensorOn = absSeen = walking = movedOut = netBad = motionDenied = false;
-  cellLine.visible = marker.visible = beacon.visible = false; spot = null; held = { t: 0, done: held.done }; dropText(''); const a = cellLine.geometry.attributes.position; a.array.fill(0); a.needsUpdate = true;
+  cellLine.visible = marker.visible = beacon.visible = false; spot = null; held = { t: 0, done: held.done }; dropText(''); tail = LiveDrop.makeTail(TAILED, NEED); first = null; tailFig = null; asking = false; $('sms').style.display = 'none'; const a = cellLine.geometry.attributes.position; a.array.fill(0); a.needsUpdate = true;
   camera.position.set(0, EYE_H, 0); marker.position.set(0, 0, 0); sky.position.copy(camera.position); ground.position.set(0, 0, 0);
   for (const id of ['cell', 'acc', 'msg', 'fps']) $(id).textContent = '';
   $('place').textContent = 'FIELD'; $('note').style.display = 'none'; $('start').style.display = ''; updateHud(performance.now());
@@ -707,7 +763,8 @@ if (new URLSearchParams(location.search).has('test')) window.__t = {
   camera, buildingAt, wallDist, frame: () => frame, flying: () => flying.map(f => ({ id: f.r.id, d: f.d, pos: f.pos, looking: f.looking || null, inside: !!buildingAt(f.pos[0], f.pos[2]) && !!ST.at(f.T.look, f.s.x, f.s.z, f.s.y) })), patrolMs: () => Math.round(patrolMs), face: p => { look.yaw = Math.atan2(-(p[0] - shown.x), -(p[2] - shown.z)); look.pitch = Math.atan2(p[1] - EYE_H, Math.hypot(p[0] - shown.x, p[2] - shown.z)); }, sight, put: (x, z) => { me = { x, z }; shown.x = x; shown.z = z; }, reading: () => reading && reading.id, traces: () => rolled.size, turn: h => { look.yaw = -h * RAD; },
   sums: () => Object.fromEntries([...tiles.values()].flatMap(T => (T.chunks || []).map((c, i) => [T.key + '/' + i, c.sum, c.group]).filter(c => c[2]).map(c => c.slice(0, 2)))),
   seen: () => { let doors = 0, ads = 0, city = 0; for (const T of tiles.values()) for (const c of T.chunks || []) { if (c.detail) { doors += c.doors; ads += c.ads; } if (c.city) city++; } return { doors, ads, city, slowestMs: Math.round(slowest) }; },
-  drop: () => ({ spot, held: { ...held }, text: $('drop').textContent, stored: localStorage.getItem('spyday.drop') }),
+  drop: () => ({ spot, held: { ...held }, text: $('drop').textContent, stored: localStorage.getItem('spyday.drop'), tail: { on: tail.on, need: tail.need, turns: tail.turns, lost: tail.lost, walked: tail.walked, say: tailSay, fig: tailFig }, seen, blown, finished, marking, change: change && { real: change.real, followed: change.followed, alt: change.alt }, texts: texts.slice(), sms: $('sms').style.display === 'block' ? $('sms').textContent : '' }),
+  leaveMark, plan: PLAN, smsButtons: () => [...$('sms').querySelectorAll('button')].map(b => b.textContent),
   state: () => ({ mode, view, me: me && { ...me }, shown: { ...shown }, hdg: hdgNow, built, pending, sensorOn, movedOut, tiles: [...tiles.values()].map(T => T.key + ' ' + T.state), info: { ...renderer.info.render }, mem: { ...renderer.info.memory } })
 };
 })();

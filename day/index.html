@@ -21,29 +21,32 @@
   .op { height:6px; background:#14242a; margin-top:8px; } .op i { display:block; height:100%; background:var(--amb); }
   .tag { float:right; font-size:11px; letter-spacing:.12em; color:var(--amb); } .ok { color:var(--grn); } .bad { color:var(--red); }
   p { margin:6px 0; } small { opacity:.75; } select { font:inherit; padding:8px; background:#05141a; color:var(--tx); border:1px solid var(--cy2); border-radius:4px; }
+  .sms { border-left:2px solid var(--cy2); padding:4px 0 4px 10px; margin:8px 0; font-size:14px; } .sms b { color:var(--cy); letter-spacing:.1em; font-size:12px; } .sms.urgent { border-color:var(--amb); } .sms.urgent b { color:var(--amb); }
+  .sms.new { animation:arrive .6s ease-out; } @keyframes arrive { from { background:rgba(54,230,255,.18); } }
   #radio { position:fixed; inset:0; background:var(--bg); overflow:auto; z-index:5; }
-  #tuner { position:relative; height:64px; border:1px solid var(--cy2); border-radius:6px; margin-top:10px; touch-action:none; background:repeating-linear-gradient(90deg,#0a2a33 0 1px,transparent 1px 14px); }
-  #tuner i { position:absolute; top:6px; bottom:6px; width:3px; margin-left:-1px; background:var(--red); box-shadow:0 0 8px var(--red); } #tuner span { position:absolute; bottom:2px; left:6px; font-size:11px; opacity:.7; }
-  #msg { display:flex; flex-wrap:wrap; gap:4px 14px; justify-content:center; margin:12px 0; min-height:34px; } #msg div { display:flex; gap:3px; } #msg span { width:20px; height:28px; border-bottom:2px solid var(--cy2); text-align:center; font-size:20px; color:var(--grn); }
-  #padbox { position:relative; width:100%; aspect-ratio:1; touch-action:none; } #padbox canvas { position:absolute; inset:0; width:100%; height:100%; }
-  #cap { min-height:1.5em; text-align:center; color:var(--amb); letter-spacing:.2em; }
+  .presets { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:12px; } .presets button { margin:0; padding:16px 6px; font-size:13px; line-height:1.5; } .presets button b { display:block; font-size:20px; color:#fff; }
+  .presets button[aria-pressed="true"] { border-color:var(--amb); color:var(--amb); background:#1a1102; box-shadow:0 0 14px rgba(255,176,32,.3); }
+  #scope { width:100%; height:90px; display:block; margin-top:12px; border:1px solid #12323a; border-radius:6px; background:#010305; }
+  #cap { min-height:2.2em; margin-top:8px; text-align:center; color:var(--amb); font-size:22px; letter-spacing:.35em; }
   .row { display:flex; gap:8px; } .row > * { flex:1; }
+  .quote { margin:10px 0; padding:8px 10px; border:1px dashed var(--amb); color:#fff; font-size:14px; } .quote b { color:var(--amb); }
 </style>
 </head>
 <body>
 <main>
   <section id="setup" hidden>
     <h1>GRANITE SHIELD</h1>
-    <p>You are a new agent. Each day your orders come by number station, a radio voice reading numbers that only your pad can decode. Then a desk job from home, and a dead drop at a real public place.</p>
+    <p>You are a new agent. Each morning your orders come by number station, a radio voice reading groups of numbers. The enemy copies our station, so you must work out which voice is ours. Then a desk job from home, and a dead drop at a real public place, with someone watching.</p>
     <p>When should your station broadcast each morning? It repeats once, four hours later.</p>
     <select id="station"></select>
-    <p><small>Everything is saved on this phone only. Your position is never saved.</small></p>
+    <p><small>Everything is saved on this phone only. Your position is never saved. Headphones help.</small></p>
     <button class="go" id="begin">BEGIN</button>
   </section>
   <section id="hq" hidden>
     <h1>GRANITE SHIELD // HQ</h1><small id="sub"></small>
     <div class="stats"><div><b id="sMoney"></b>MONEY</div><div><b id="sHeat"></b>HEAT</div><div><b id="sLevel"></b>SKILL</div><div><b id="sDay"></b>DAY</div></div>
     <div><small>OPERATION LANTERN <span id="sOp"></span>%</small><div class="op"><i id="opBar"></i></div></div>
+    <div class="card" id="cTexts"><h2>SECURE TEXTS <span class="tag" id="tTexts"></span></h2><div id="texts"></div></div>
     <div class="card" id="cNight"><h2>OVERNIGHT REPORT</h2><div id="night"></div></div>
     <div class="card" id="cOrders"><h2>1. ORDERS <span class="tag" id="tOrders"></span></h2><div id="orders"></div></div>
     <div class="card" id="cDesk"><h2>2. DESK JOB <span class="tag" id="tDesk"></span></h2><div id="desk"></div></div>
@@ -55,14 +58,14 @@
   </section>
 </main>
 <section id="radio" hidden><main>
-  <h1>NUMBER STATION</h1><p id="rSay">Slide along the band until the static clears.</p>
-  <div id="tuner" role="slider" aria-label="Frequency" tabindex="0"><i></i><span id="freq"></span></div>
-  <div id="msg" aria-label="Message"></div>
+  <h1>NUMBER STATION</h1><p id="rSay">Two stations are on our band. Switch between them and listen.</p>
+  <div class="quote" id="hint"></div>
+  <div class="presets"><button id="pA" aria-pressed="true"><b>A</b>5 312 kHz</button><button id="pB" aria-pressed="false"><b>B</b>6 840 kHz</button></div>
+  <canvas id="scope" aria-hidden="true"></canvas>
   <p id="cap" aria-live="polite"></p>
-  <div id="padbox"><canvas id="under"></canvas><canvas id="coat"></canvas></div>
-  <p><small>Scratch a cell when you hear its number. Scratched cells stay scratched.</small></p>
   <div class="row"><button id="caption" aria-pressed="false">SHOW NUMBERS</button><button id="leave">BACK TO HQ</button></div>
-  <button class="go" id="burn" hidden>BURN THE PAD</button>
+  <button class="go" id="trust">TRUST STATION A</button>
+  <p><small>Once you trust a station, your key turns its groups into today's orders. Pick the enemy's and you act on their orders.</small></p>
 </main></section>
 <script src="day-core.js"></script>
 <script>
@@ -70,19 +73,21 @@
 'use strict';
 const D = SpyDay, $ = id => document.getElementById(id), Q = new URLSearchParams(location.search), FAST = Q.has('fast'), STORE = D.KEY + (FAST ? '.test' : '');
 let st = null; const T = { quick: false }; // T: test switches
-const load = () => { try { return JSON.parse(localStorage.getItem(STORE)); } catch { return null; } }, save = () => localStorage.setItem(STORE, JSON.stringify(st));
+const load = () => { try { const v = JSON.parse(localStorage.getItem(STORE)); return v && v.v === 2 ? v : v ? Object.assign(D.fresh(v.station || 8), { offset: v.offset }) : null; } catch { return null; } }; // an agent from the first version starts over
+const save = () => localStorage.setItem(STORE, JSON.stringify(st));
 const keyNow = () => (FAST ? 'T' : '') + D.dateKey(new Date(Date.now() + (st && st.offset || 0) * 86400000));
 const take = k => { try { const v = JSON.parse(localStorage.getItem(k)); localStorage.removeItem(k); return v; } catch { return null; } };
-const esc = t => String(t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const clock = h => { const d = new Date(); d.setHours(Math.floor(h), Math.round(h % 1 * 60), 0, 0); return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
 for (const id of ['station', 'station2']) for (let h = 5; h <= 12; h += 0.5) { const o = document.createElement('option'); o.value = h; o.textContent = clock(h); if (h === 8) o.selected = true; $(id).append(o); }
 const air = () => (FAST ? { kind: 'live', ends: Date.now() + 1800000 } : D.onAir(st, Date.now()));
 
 // ---------- keeping the day up to date ----------
+let seenTexts = 0;
 function sync() {
   st = load(); if (!st) { $('setup').hidden = false; $('hq').hidden = true; return; }
   const key = keyNow();
-  if (!st.day || st.day.key !== key) { if (st.day && st.day.phase !== 'done') D.evening(st); D.startDay(st, key); }
+  if (!st.day || st.day.key !== key) { if (st.day && st.day.phase !== 'done') D.evening(st); D.startDay(st, key); seenTexts = 0; }
   const d = st.day, sig = take('spyday.signal'), drop = take('spyday.drop');
   if (sig && sig.day === key && d.phase === 'desk') D.deskDone(st, sig);
   if (drop && drop.day === key && d.phase === 'field') { D.dropDone(st, drop); localStorage.removeItem('spyday.spot'); }
@@ -95,101 +100,114 @@ function render() {
   $('setup').hidden = true; $('hq').hidden = false; const d = st.day, key = keyNow(), q = (FAST ? '&fast' : '') + '&day=' + encodeURIComponent(key);
   $('sub').textContent = (FAST ? 'TEST MODE // ' : '') + key.replace(/^T/, '') + ' // STATION ' + clock(st.station);
   $('sMoney').textContent = st.money; $('sHeat').textContent = st.heat; $('sLevel').textContent = D.level(st); $('sDay').textContent = st.days + 1; $('sOp').textContent = st.op; $('opBar').style.width = st.op + '%';
+  // texts, newest first. New ones chirp
+  const list = d.texts.slice().reverse(); $('texts').innerHTML = list.map(t => '<div class="sms' + (t.urgent ? ' urgent' : '') + (t.n >= seenTexts ? ' new' : '') + '"><b>' + esc(t.from) + '</b><br>' + esc(t.body) + '</div>').join(''); $('tTexts').textContent = d.texts.length + ' TODAY';
+  if (d.texts.length > seenTexts && seenTexts) chirp(); seenTexts = d.texts.length;
   $('night').innerHTML = d.night.map(e => '<p>' + esc(e.text) + (e.money ? ' <span class="' + (e.money > 0 ? 'ok' : 'bad') + '">' + (e.money > 0 ? '+' : '') + e.money + '</span>' : '') + (e.heat > 0 ? ' <span class="bad">heat +' + e.heat + '</span>' : '') + '</p>').join('');
   // orders
   const o = d.orders, phase = d.phase;
-  if (phase === 'nopad') { card('Orders', 'now', 'NO PAD'); $('orders').innerHTML = '<p>You never collected today\'s pad, so this morning\'s broadcast is unreadable. HQ can send a replacement for 10.</p><button class="go" id="buyPad"' + (st.money < 10 ? ' disabled' : '') + '>BUY A REPLACEMENT PAD (10)</button>'; $('buyPad').onclick = () => { D.newPad(st); save(); render(); }; }
+  if (phase === 'nopad') { card('Orders', 'now', 'NO KEY'); $('orders').innerHTML = '<p>Your key for today was lost with yesterday\'s drop, so this morning\'s broadcast is unreadable. HQ can send a replacement for 10.</p><button class="go" id="buyPad"' + (st.money < 10 ? ' disabled' : '') + '>BUY A REPLACEMENT KEY (10)</button>'; $('buyPad').onclick = () => { D.newPad(st); save(); render(); }; }
   else if (phase === 'orders') { const a = air(); card('Orders', 'now', a.kind ? 'ON AIR' : 'WAITING');
-    $('orders').innerHTML = a.kind ? '<p>Your station is on air' + (a.kind === 'repeat' ? ' (the repeat, no bonus)' : '') + ' until ' + new Date(a.ends).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '. Headphones help.</p><button class="go" id="tune">TUNE IN</button>' : '<p>Next broadcast at ' + new Date(a.next).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '. Come back then.</p>';
+    $('orders').innerHTML = a.kind ? '<p>Two stations are on our band' + (a.kind === 'repeat' ? ' (the repeat, no bonus)' : '') + ' until ' + new Date(a.ends).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '. One of them is the enemy copying ours. Read ' + esc(o.from) + '\'s text first.</p><button class="go" id="tune">LISTEN</button>' : '<p>Next broadcast at ' + new Date(a.next).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '. Come back then.</p>';
     if (a.kind) $('tune').onclick = () => openRadio(a); }
-  else { card('Orders', 'done', o.missed ? 'MISSED' : 'DONE'); const got = D.decoded(o); let i = 0; $('orders').innerHTML = o.missed ? '<p>You missed both broadcasts. You will have to work without orders today.</p>' : '<p>' + o.pad.text.split(' ').map(w => [...w].map(c => got[i++] ? c : '\u00b7').join('')).join(' ') + (o.live ? ' <span class="ok">+5 first broadcast</span>' : '') + '</p>'; }
+  else { card('Orders', 'done', o.missed ? 'MISSED' : 'STATION ' + 'AB'[o.trusted]); $('orders').innerHTML = o.missed ? '<p>You missed both broadcasts. You go out today without orders, and without the mark.</p>' : '<p>You trusted station ' + 'AB'[o.trusted] + '. Your key reads: <b>' + esc(D.ordersText(o)) + '</b></p>' + (o.live ? '<p><small>First broadcast. A bonus if it was ours.</small></p>' : ''); }
   // desk
-  if (phase === 'desk') { card('Desk', 'now', 'READY'); $('desk').innerHTML = '<p>An enemy transmission was caught overnight. Decode it in SIGNAL.EXE at level ' + D.level(st) + '. Four characters give a lead, all six raise your skill. Turn the phone sideways.</p><a class="btn go" href="../signal/?job=' + D.level(st) + q + '">OPEN THE INTERCEPT</a>'; }
-  else if (d.desk) { card('Desk', 'done', d.desk.strong ? 'STRONG LEAD' : 'WEAK LEAD'); $('desk').innerHTML = '<p>' + d.desk.got + ' of ' + d.desk.of + ' characters' + (d.desk.traced ? ', and they traced you (heat +2)' : '') + '. ' + (d.desk.strong ? 'A strong lead on where to make the drop.' : 'A weak lead. The drop will pay less.') + '</p>'; }
+  if (phase === 'desk') { card('Desk', 'now', 'READY'); $('desk').innerHTML = '<p>An enemy transmission was caught overnight. Decode it in SIGNAL.EXE at level ' + D.level(st) + '. A strong read tells you how close the drones are during the drop. Turn the phone sideways.</p><a class="btn go" href="../signal/?job=' + D.level(st) + q + '">OPEN THE INTERCEPT</a>'; }
+  else if (d.desk) { card('Desk', 'done', d.desk.strong ? 'STRONG LEAD' : 'WEAK LEAD'); $('desk').innerHTML = '<p>' + d.desk.got + ' of ' + d.desk.of + ' characters' + (d.desk.traced ? ', and they traced you (heat +2)' : '') + '. ' + (d.desk.strong ? 'You will see drone distances in the field.' : 'You go in blind on the drones.') + '</p>'; }
   else { card('Desk', '', 'LOCKED'); $('desk').innerHTML = '<p><small>Opens after the orders.</small></p>'; }
   // field
-  if (phase === 'field') { card('Field', 'now', 'READY'); $('field').innerHTML = '<p>Walk to a public place your handler picks near you, then hold still there for ten seconds. Field jobs run in daylight only. Watch for NUA drones. Look up from the screen when you walk.</p><a class="btn go" href="../live.html?drop' + q + '">GO TO THE DROP</a><button id="skip">SKIP THE DROP TODAY</button>'; $('skip').onclick = () => { if (confirm('Skip the drop? You will not collect tomorrow\'s pad.')) { D.evening(st); save(); render(); } }; }
-  else if (d.drop) { card('Field', 'done', 'DONE'); $('field').innerHTML = '<p>Package left at ' + esc(d.drop.name) + '. Tomorrow\'s pad collected.</p>'; }
-  else if (phase === 'done') { card('Field', 'done', 'SKIPPED'); $('field').innerHTML = '<p>No drop today. Tomorrow\'s pad was not collected.</p>'; }
+  if (phase === 'field') { const p = D.fieldPlan(st), href = '../live.html?drop' + q + '&' + new URLSearchParams(p).toString();
+    card('Field', 'now', 'READY'); $('field').innerHTML = '<p>Walk to the public place your handler picks, hold still there ten seconds, then chalk the mark from your orders. Someone may follow you. Partners will text you on the way: stop walking to read. Daylight only. Look up from the screen when you walk.</p><a class="btn go" href="' + esc(href) + '">GO TO THE DROP</a><button id="skip">SKIP THE DROP TODAY</button>';
+    $('skip').onclick = () => { if (confirm('Skip the drop? HQ will not send tomorrow\'s key.')) { D.evening(st); save(); render(); } }; }
+  else if (d.drop) { card('Field', 'done', d.drop.blown ? 'BLOWN' : 'DONE'); $('field').innerHTML = '<p>' + (d.drop.blown ? 'The drop at ' + esc(d.drop.name) + ' was blown.' : 'Package left at ' + esc(d.drop.name) + (d.drop.mark === 'right' ? ', mark chalked.' : ', but the mark was wrong.')) + '</p>'; }
+  else if (phase === 'done') { card('Field', 'done', 'SKIPPED'); $('field').innerHTML = '<p>No drop today. Tomorrow\'s key was not sent.</p>'; }
   else { card('Field', '', 'LOCKED'); $('field').innerHTML = '<p><small>Opens after the desk job.</small></p>'; }
   // evening
-  if (phase === 'done') { const r = d.result; card('Eve', 'now', 'DAY OVER'); $('eve').innerHTML = '<p>Paid <span class="ok">' + r.pay + '</span>. Operation Lantern +' + r.op + '%. Heat ' + r.heat + '.</p><p>' + esc(r.hint) + '</p><p><small>' + (st.pad ? 'Your pad for tomorrow is ready.' : 'You have no pad for tomorrow.') + ' Tomorrow\'s broadcast is at ' + clock(st.station) + '.</small></p>'; }
+  if (phase === 'done') { const r = d.result; card('Eve', 'now', 'DAY OVER'); $('eve').innerHTML = '<p>Paid <span class="ok">' + r.pay + '</span>. Operation Lantern ' + (r.op >= 0 ? '+' : '') + r.op + '%. Heat ' + r.heat + '.</p><p>' + esc(r.hint) + '</p><p><small>' + (st.pad ? 'Your key for tomorrow is ready.' : 'You have no key for tomorrow.') + ' Tomorrow\'s broadcast is at ' + clock(st.station) + '.</small></p>'; }
   else { card('Eve', '', ''); $('eve').innerHTML = '<p><small>Your results arrive when the day\'s work is done.</small></p>'; }
   $('station2').value = st.station; $('testLink').href = FAST ? './' : '?fast'; $('testLink').textContent = FAST ? 'LEAVE TEST MODE' : 'TEST MODE'; $('nextDay').hidden = !FAST;
 }
-$('begin').onclick = () => { st = D.fresh(+$('station').value); save(); sync(); };
+$('begin').onclick = () => { audio(); st = D.fresh(+$('station').value); save(); sync(); };
 $('station2').onchange = () => { st.station = +$('station2').value; save(); sync(); };
 $('nextDay').onclick = () => { st.offset = (st.offset || 0) + 1; save(); sync(); };
 $('wipe').onclick = () => { if (confirm('Wipe your agent and start over?')) { localStorage.removeItem(STORE); for (const k of ['spyday.signal', 'spyday.drop', 'spyday.spot']) localStorage.removeItem(k); sync(); } };
 addEventListener('pageshow', sync); document.addEventListener('visibilitychange', () => { if (!document.hidden && $('radio').hidden) sync(); }); setInterval(() => { if ($('radio').hidden && !$('hq').hidden) sync(); }, 30000);
 
-// ---------- sound: static, the station's tune, the voice ----------
+// ---------- sound ----------
+// The station voice: recorded clips of a plain synthetic voice, sped and pitched up the way an old speech machine was, squeezed into a
+// thin radio band, wavering and fading in and out. Before it, an old music box. Original tune and words, no real broadcast is used.
 let au = null;
 function audio() {
-  if (!au) try { const c = new (window.AudioContext || window.webkitAudioContext)(), b = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), x = b.getChannelData(0); for (let i = 0; i < x.length; i++) x[i] = Math.random() * 2 - 1;
-    const n = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); n.buffer = b; n.loop = true; f.type = 'bandpass'; f.frequency.value = 1800; f.Q.value = 0.6; g.gain.value = 0; n.connect(f).connect(g).connect(c.destination); n.start(); au = { c, hiss: g }; } catch { return null; }
+  if (!au) try { const c = new (window.AudioContext || window.webkitAudioContext)(); au = { c, clips: {}, loading: null }; } catch { return null; }
   if (au.c.state !== 'running') au.c.resume().catch(() => {}); return au;
 }
-const hiss = v => { if (au) au.hiss.gain.setTargetAtTime(v, au.c.currentTime, 0.08); };
-function note(f, at, len, vol = 0.12) { if (!au) return; const o = au.c.createOscillator(), g = au.c.createGain(); o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol, at + 0.02); g.gain.exponentialRampToValueAtTime(0.001, at + len); o.connect(g).connect(au.c.destination); o.start(at); o.stop(at + len + 0.05); }
-const wait = ms => new Promise(r => setTimeout(r, T.quick ? 5 : ms));
-function tune() { if (au) { const t = au.c.currentTime; [659, 587, 523, 587, 659, 659, 659, 0, 587, 587, 587].forEach((f, i) => f && note(f, t + i * 0.28, 0.25)); } return wait(3400); }
-function tone() { if (au) note(1000, au.c.currentTime, 0.35, 0.08); return wait(900); }
-let voice = null; const pickVoice = () => { const v = speechSynthesis.getVoices(); voice = v.find(x => /^en/i.test(x.lang) && /male|daniel|fred|alex|david|google uk english male/i.test(x.name)) || v.find(x => /^en/i.test(x.lang)) || null; };
-if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
-function say(text) {
-  if (T.quick || !('speechSynthesis' in window)) return wait(text.length * 70);
-  return new Promise(res => { const u = new SpeechSynthesisUtterance(text), done = () => { clearTimeout(t); res(); }, t = setTimeout(done, 1500 + text.length * 110); u.rate = FAST ? 0.95 : 0.8; u.pitch = 0.6; if (voice) u.voice = voice; u.onend = u.onerror = done; speechSynthesis.speak(u); });
+function chirp() { const a = audio(); if (!a) return; const t = a.c.currentTime; for (const [f, at] of [[1568, 0], [2093, 0.09]]) { const o = a.c.createOscillator(), g = a.c.createGain(); o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0, t + at); g.gain.linearRampToValueAtTime(0.06, t + at + 0.01); g.gain.exponentialRampToValueAtTime(0.001, t + at + 0.12); o.connect(g).connect(a.c.destination); o.start(t + at); o.stop(t + at + 0.15); } if (navigator.vibrate) navigator.vibrate([60, 40, 60]); }
+const CLIPS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'att', 'call', 'end', 'rep'];
+function loadClips() { const a = audio(); if (!a) return Promise.resolve(); if (!a.loading) a.loading = Promise.all(CLIPS.map(k => fetch('voice/' + k + '.wav').then(r => r.arrayBuffer()).then(b => new Promise((ok, no) => a.c.decodeAudioData(b, ok, no))).then(buf => { a.clips[k] = buf; }).catch(() => {}))); return a.loading; }
+const RATE = 1.32; // how far the voice is pitched up. High and flat, like the old machines
+function station(a, i) { // one station's sound path: thin radio band, a waver, slow fading, a faint carrier hum
+  const c = a.c, inp = c.createGain(), hp = c.createBiquadFilter(), lp = c.createBiquadFilter(), crush = c.createWaveShaper(), wav = c.createGain(), fade = c.createGain(), out = c.createGain();
+  hp.type = 'highpass'; hp.frequency.value = 420; lp.type = 'lowpass'; lp.frequency.value = 2600; lp.Q.value = 2.2;
+  const curve = new Float32Array(256); for (let k = 0; k < 256; k++) { const x = k / 127.5 - 1; curve[k] = Math.tanh(x * 2.2) * 0.8; } crush.curve = curve;
+  const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = 5.3 + i * 0.7; lg.gain.value = 0.18; lfo.connect(lg).connect(wav.gain); wav.gain.value = 0.82; lfo.start();
+  const slow = c.createOscillator(), sg = c.createGain(); slow.frequency.value = 0.09 + i * 0.04; sg.gain.value = 0.3; slow.connect(sg).connect(fade.gain); fade.gain.value = 0.7; slow.start();
+  const hum = c.createOscillator(), hg = c.createGain(); hum.type = 'sine'; hum.frequency.value = 880 + i * 37; hg.gain.value = 0.006; hum.connect(hg).connect(fade); hum.start();
+  inp.connect(hp).connect(lp).connect(crush).connect(wav).connect(fade).connect(out).connect(c.destination); out.gain.value = 0;
+  return { inp, out, stop: () => { for (const o of [lfo, slow, hum]) o.stop(); out.disconnect(); } };
+}
+function box(a, dest, f, at) { // one music box tine: a bright strike that rings away, slightly out of tune
+  const c = a.c, g = c.createGain(); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(0.2, at + 0.004); g.gain.exponentialRampToValueAtTime(0.001, at + 1.6); g.connect(dest);
+  for (const [m, v] of [[1, 1], [3.01, 0.22], [5.4, 0.06]]) { const o = c.createOscillator(), og = c.createGain(); o.type = 'sine'; o.frequency.value = f * m * (1 + (Math.sin(at * 7.3) * 0.004)); og.gain.value = v; o.connect(og).connect(g); o.start(at); o.stop(at + 1.7); }
+}
+const TUNE = [[880, 0], [659, .42], [698, .84], [659, 1.26], [523, 1.68], [494, 2.31], [659, 2.94], [880, 3.36], [831, 3.78], [622, 4.62]]; // our own few bars: A minor, with a sour step at the end
+const GAP = { gap: 0.55, digit: 0.32, word: 0.5 }; // seconds of quiet after each piece
+function timeline(o, s) { // when each piece of station s plays, in seconds from the start of a loop
+  let t = 0; const out = [];
+  for (const it of D.script(o, s)) { if (it.tune) { out.push({ t, tune: 1 }); t += 5.6; } else if (it.gap) t += GAP.gap; else { const b = au && au.clips[it.say], len = b ? b.duration / RATE : 0.4; out.push({ t, say: it.say, group: it.group }); t += len + (it.group !== undefined ? GAP.digit : GAP.word); } }
+  return { list: out, len: t + 3 };
 }
 
-// ---------- the radio: tune in, listen, scratch ----------
-let tuneAt = 0.5, target = 0.5, lockedFor = 0, playing = false, onAirNow = null, captions = false, run = 0;
-function openRadio(a) {
-  audio(); if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance(' ')); // iPhone only lets a page speak after a tap
-  onAirNow = a; target = 0.15 + (D.hash(st.day.key) % 70) / 100; tuneAt = target > 0.5 ? 0.05 : 0.95; lockedFor = 0; playing = false; run++;
-  $('radio').hidden = false; $('hq').hidden = true; $('rSay').textContent = 'Slide along the band until the static clears.'; $('cap').textContent = ''; $('burn').hidden = true; scrollTo(0, 0); drawTuner(); drawPad(); drawMsg(); hiss(0.3);
+// ---------- the radio: two stations at once, switch, listen, trust one ----------
+let sel = 0, onAirNow = null, captions = false, radio = null;
+async function openRadio(a) {
+  audio(); onAirNow = a; sel = 0; const o = st.day.orders;
+  $('hint').innerHTML = '<b>' + esc(o.from) + ':</b> ours carries <b>' + o.proof.split('').join(' ') + '</b>'; $('cap').textContent = ''; $('rSay').textContent = 'Tuning...';
+  $('radio').hidden = false; $('hq').hidden = true; scrollTo(0, 0); preset(0);
+  await loadClips(); if ($('radio').hidden) return; startRadio();
 }
-function closeRadio() { run++; playing = false; hiss(0); if ('speechSynthesis' in window) speechSynthesis.cancel(); $('radio').hidden = true; sync(); }
+function startRadio() {
+  stopRadio(); const a = au, o = st.day.orders; if (!a) return; const t0 = a.c.currentTime + 0.3, bus = [0, 1].map(i => station(a, i)), lines = [0, 1].map(i => timeline(o, i)), offset = [0, lines[1].len * 0.37]; // B runs behind A, so switching lands somewhere else
+  radio = { bus, lines, t0, offset, upTo: [0, 0], loop: [0, 0], said: '' }; mix(); $('rSay').textContent = 'Two stations are on our band. Switch between them and listen for the group.';
+  radio.timer = setInterval(feed, 100); feed();
+}
+function stopRadio() { if (!radio) return; clearInterval(radio.timer); for (const b of radio.bus) b.stop(); radio = null; }
+function mix() { if (!radio) return; const t = au.c.currentTime; radio.bus.forEach((b, i) => b.out.gain.setTargetAtTime(i === sel ? 1 : 0.035, t, 0.06)); } // the other station bleeds through, faintly
+function feed() { // keeps the next half second of both stations booked, and shows what the chosen one is saying
+  if (!radio) return; const a = au, now = a.c.currentTime, o = st.day.orders;
+  for (let i = 0; i < 2; i++) { const L = radio.lines[i];
+    for (;;) { const k = radio.upTo[i], loopStart = radio.t0 - radio.offset[i] + radio.loop[i] * L.len, it = L.list[k]; if (!it) { radio.loop[i]++; radio.upTo[i] = 0; continue; } const at = loopStart + it.t; if (at > now + 0.6) break; radio.upTo[i]++; if (at < now - 0.05) continue;
+      if (T.quick) continue; if (it.tune) for (const [f, dt] of TUNE) box(a, radio.bus[i].inp, f, at + dt); else { const b = a.clips[it.say]; if (b) { const s = a.c.createBufferSource(); s.buffer = b; s.playbackRate.value = RATE; s.connect(radio.bus[i].inp); s.start(at); } } } }
+  // captions: the piece of the chosen station that is playing now
+  const L = radio.lines[sel], pos = ((now - radio.t0 + radio.offset[sel]) % L.len + L.len) % L.len; let at = -1; L.list.forEach((it, k) => { if (it.t <= pos) at = k; });
+  const cur = L.list[at]; let word = '';
+  if (cur && cur.tune) word = '\u266a'; else if (cur && cur.group !== undefined) { let k = at; while (k > 0 && L.list[k - 1].group === cur.group) k--; word = L.list.slice(k, at + 1).map(it => it.say).join('').padEnd(D.DIGITS, '\u00b7'); }
+  else if (cur) word = { att: 'ATTENTION', call: D.CALL, rep: 'REPEAT', end: 'END' }[cur.say];
+  if (captions && word !== radio.said) { radio.said = word; $('cap').textContent = word; } else if (!captions && $('cap').textContent) $('cap').textContent = '';
+  wave(now);
+}
+function preset(i) { sel = i; $('pA').setAttribute('aria-pressed', i === 0); $('pB').setAttribute('aria-pressed', i === 1); $('trust').textContent = 'TRUST STATION ' + 'AB'[i]; if (radio) radio.said = ''; mix(); }
+$('pA').onclick = () => preset(0); $('pB').onclick = () => preset(1);
+function closeRadio() { stopRadio(); $('radio').hidden = true; sync(); }
 $('leave').onclick = closeRadio;
-$('caption').onclick = () => { captions = !captions; $('caption').setAttribute('aria-pressed', captions); $('caption').textContent = captions ? 'HIDE NUMBERS' : 'SHOW NUMBERS'; if (!captions) $('cap').textContent = ''; };
-function drawTuner() { $('tuner').querySelector('i').style.left = (tuneAt * 100) + '%'; $('freq').textContent = (3500 + tuneAt * 4000).toFixed(0) + ' kHz'; }
-function setTune(v) { if (playing) return; tuneAt = Math.max(0, Math.min(1, v)); drawTuner(); const off = Math.abs(tuneAt - target); hiss(Math.min(0.35, 0.03 + off * 1.6)); $('rSay').textContent = off < 0.02 ? 'Signal found. Hold it there...' : off < 0.08 ? 'Something is under the static...' : 'Slide along the band until the static clears.'; }
-let tuneDrag = null; const tuner = $('tuner');
-tuner.addEventListener('pointerdown', e => { e.preventDefault(); audio(); tuneDrag = e.pointerId; tuner.setPointerCapture(e.pointerId); const b = tuner.getBoundingClientRect(); setTune((e.clientX - b.left) / b.width); });
-tuner.addEventListener('pointermove', e => { if (tuneDrag !== e.pointerId) return; const b = tuner.getBoundingClientRect(); setTune((e.clientX - b.left) / b.width); });
-for (const n of ['pointerup', 'pointercancel']) tuner.addEventListener(n, () => { tuneDrag = null; });
-tuner.addEventListener('keydown', e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setTune(tuneAt + (e.key === 'ArrowRight' ? 0.005 : -0.005)); } });
-setInterval(() => { if ($('radio').hidden || playing) return; if (Math.abs(tuneAt - target) < 0.02) { lockedFor += 0.1; if (lockedFor >= 1) broadcast(); } else lockedFor = 0; }, 100);
-async function broadcast() {
-  playing = true; const me = ++run, o = st.day.orders; hiss(0.035); $('rSay').textContent = 'ON AIR. Listen for the numbers, and scratch each one.';
-  for (const item of D.script(o.pad)) { if (me !== run) return;
-    if (item.tune) await tune(); else if (item.tone) { if (captions) $('cap').textContent = '// NEXT WORD //'; await tone(); }
-    else { if (captions) $('cap').textContent = item.cell === undefined ? '' : String(item.cell).padStart(2, '0'); await say(item.say); await wait(700); } }
-  if (me !== run) return; $('cap').textContent = ''; $('rSay').textContent = 'The broadcast is over. Finish scratching what you heard, then burn the pad.'; $('burn').hidden = false; playing = 'over';
-}
-$('burn').onclick = () => { D.finishOrders(st, onAirNow.kind); save(); closeRadio(); };
-function drawMsg() { const o = st.day.orders, got = D.decoded(o); let i = 0; $('msg').replaceChildren(...o.pad.text.split(' ').map(w => { const g = document.createElement('div'); for (const c of w) { const s = document.createElement('span'); s.textContent = got[i++] ? c : ''; g.append(s); } return g; }));
-  if (got.every(Boolean)) { $('burn').hidden = false; $('rSay').textContent = 'Message complete. Burn the pad.'; } }
-// the pad: letters underneath, silver on top. A cell opens when it has been rubbed enough, not when a finger crosses it
-const under = $('under'), coat = $('coat'), cu = under.getContext('2d'), cc = coat.getContext('2d'); let px = 0, rub = new Map(), last = null;
-function drawPad() {
-  const box = $('padbox').getBoundingClientRect(), r = Math.min(devicePixelRatio || 1, 2); px = box.width / 10; for (const c of [under, coat]) { c.width = box.width * r; c.height = box.width * r; c.getContext('2d').setTransform(r, 0, 0, r, 0, 0); }
-  const o = st.day.orders; cu.fillStyle = '#04120a'; cu.fillRect(0, 0, box.width, box.width); cu.textAlign = 'center'; cu.textBaseline = 'middle'; cu.font = 'bold ' + Math.round(px * 0.55) + 'px Consolas,Menlo,monospace';
-  for (let k = 0; k < 100; k++) { const x = k % 10 * px, y = Math.floor(k / 10) * px, hit = o.pad.order.includes(k); cu.fillStyle = hit ? '#0b2a18' : '#170808'; cu.fillRect(x + 1, y + 1, px - 2, px - 2); cu.fillStyle = hit ? '#3bff8a' : '#ff7070'; cu.fillText(o.pad.cells[k], x + px / 2, y + px / 2 + 1); }
-  cc.globalCompositeOperation = 'source-over'; cc.font = Math.round(px * 0.3) + 'px Consolas,Menlo,monospace'; cc.textAlign = 'center'; cc.textBaseline = 'middle';
-  for (let k = 0; k < 100; k++) { const x = k % 10 * px, y = Math.floor(k / 10) * px; if (o.scratched.includes(k)) continue; const g = cc.createLinearGradient(x, y, x + px, y + px); g.addColorStop(0, '#9aa7ad'); g.addColorStop(0.5, '#d9e1e4'); g.addColorStop(1, '#7e8b91'); cc.fillStyle = g; cc.fillRect(x + 1, y + 1, px - 2, px - 2); cc.fillStyle = '#2b3337'; cc.fillText(String(k).padStart(2, '0'), x + px / 2, y + px / 2); }
-  cc.globalCompositeOperation = 'destination-out'; rub = new Map();
-}
-function open(k) { const r = D.scratch(st, k); if (!r) return; cc.clearRect(k % 10 * px, Math.floor(k / 10) * px, px, px); if (au) note(r === 'hit' ? 880 : 180, au.c.currentTime, 0.15, 0.06); save(); drawMsg(); }
-function scrape(x, y) { if (!last) { last = [x, y]; return; } const k = Math.floor(y / px) * 10 + Math.floor(x / px), [lx, ly] = last, d = Math.hypot(x - lx, y - ly); last = [x, y];
-  if (k < 0 || k > 99 || x < 0 || y < 0 || x >= px * 10) return; cc.lineWidth = px * 0.42; cc.lineCap = 'round'; cc.beginPath(); cc.moveTo(lx, ly); cc.lineTo(x, y); cc.stroke();
-  if (Math.floor(ly / px) * 10 + Math.floor(lx / px) !== k) return; const v = (rub.get(k) || 0) + d; rub.set(k, v); if (v >= px * 1.6) open(k); }
-coat.addEventListener('pointerdown', e => { e.preventDefault(); audio(); coat.setPointerCapture(e.pointerId); const b = coat.getBoundingClientRect(); last = null; scrape(e.clientX - b.left, e.clientY - b.top); });
-coat.addEventListener('pointermove', e => { if (!e.buttons && e.pointerType === 'mouse') return; const b = coat.getBoundingClientRect(); scrape(e.clientX - b.left, e.clientY - b.top); });
-for (const n of ['pointerup', 'pointercancel']) coat.addEventListener(n, () => { last = null; });
-addEventListener('resize', () => { if (!$('radio').hidden) drawPad(); });
+$('caption').onclick = () => { captions = !captions; $('caption').setAttribute('aria-pressed', captions); $('caption').textContent = captions ? 'HIDE NUMBERS' : 'SHOW NUMBERS'; if (radio) radio.said = null; };
+$('trust').onclick = () => { if (!confirm('Trust station ' + 'AB'[sel] + '? Your key will read its orders.')) return; D.trust(st, sel, onAirNow.kind); save(); closeRadio(); };
+// a thin trace of the carrier, wavering with the fade. Only for looks
+const sc = $('scope'), sx = sc.getContext('2d');
+function wave(now) { const w = sc.clientWidth, h = sc.clientHeight, r = Math.min(devicePixelRatio || 1, 2); if (sc.width !== Math.round(w * r)) { sc.width = Math.round(w * r); sc.height = Math.round(h * r); } sx.setTransform(r, 0, 0, r, 0, 0); sx.clearRect(0, 0, w, h);
+  const f = 0.55 + 0.45 * Math.sin(now * (0.09 + sel * 0.04) * 2 * Math.PI); sx.strokeStyle = 'rgba(255,176,32,' + (0.35 + 0.5 * f) + ')'; sx.lineWidth = 1.5; sx.beginPath();
+  for (let x = 0; x <= w; x += 3) { const y = h / 2 + Math.sin(x * 0.09 + now * 9) * h * 0.18 * f + Math.sin(x * 0.023 - now * 2) * h * 0.12; x ? sx.lineTo(x, y) : sx.moveTo(x, y); } sx.stroke(); }
 
-if (Q.has('test')) window.__t = { T, st: () => st, sync, target: () => target, setTune, scratchCell: k => open(k), cellPx: () => px, playing: () => playing };
+if (Q.has('test')) window.__t = { T, st: () => st, sync, radio: () => radio && { sel, lines: radio.lines.map(l => l.list.length), clips: Object.keys(au.clips).length }, preset, chirp };
 sync();
 })();
 </script>
