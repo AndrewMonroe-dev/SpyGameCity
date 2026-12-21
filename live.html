@@ -54,6 +54,10 @@
   #start .row { display:flex; gap:8px; } #start .row button { flex:1; }
   #start .sub { margin:10px 0 0; font-size:10px; letter-spacing:.12em; opacity:.7; }
   #start #msg { color:var(--amb); min-height:1.5em; }
+  #drop { position:fixed; left:12px; right:12px; bottom:calc(66px + env(safe-area-inset-bottom)); padding:10px 12px; border:1px solid var(--amb); background:rgba(16,10,0,.85); color:var(--amb); font-size:12px; letter-spacing:.08em; line-height:1.5; text-align:center; display:none; }
+  #drop b { color:#fff; } #drop .meter { height:6px; background:#2a1d05; margin-top:6px; } #drop .meter i { display:block; height:100%; width:0; background:var(--grn); }
+  #drop a { display:inline-block; margin-top:8px; padding:10px 18px; border:1px solid var(--grn); color:var(--grn); text-decoration:none; font-weight:600; }
+  body.dropmode #drop { display:block; } body.dropmode #drop:empty { display:none; } body.dropmode.off #drop { display:none; } body.dropmode .attr, body.dropmode .fps { bottom:calc(150px + env(safe-area-inset-bottom)); }
   .live-only, .demo-only { display:none; } body.live .live-only, body.demo .demo-only { display:block; }
 </style>
 </head>
@@ -69,6 +73,7 @@
 <div id="read" role="alert"></div>
 <div class="fps" id="fps"></div>
 <div class="attr"><a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">&copy; OpenMapTiles</a><br>Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div>
+<div id="drop" role="status"></div>
 <div class="bar">
   <button id="bEye" class="on">EYE</button>
   <button id="bHigh">HIGH</button>
@@ -96,6 +101,8 @@
 <script src="live-crowd.js"></script>
 <script src="ads.js"></script>
 <script src="drone.js"></script>
+<script src="live-drop.js"></script>
+<script src="day/day-core.js"></script>
 <script>
 (() => {
 'use strict';
@@ -206,7 +213,7 @@ function prepTile(T, d) {
   // buildings live in the tile's own metres, ox, oz and q turn those into world metres
   T.look = ST.readTile(d, T.tx, T.ty); LiveCrowd.places(T.look, d); T.ox = ox; T.oz = oz; T.q = S / T.look.own;
   T.chunks = T.look.chunks; T.chunks.forEach((c, i) => { const w = S / CHUNKS; c.x = ox + (i % CHUNKS + .5) * w; c.z = oz + (Math.floor(i / CHUNKS) + .5) * w; c.r = w * .75; c.group = c.detail = null; });
-  T.roads = []; T.streets = []; T.pois = []; T.places = []; T.group = new THREE.Group();
+  T.roads = []; T.streets = []; T.pois = []; T.places = []; T.spots = []; T.quiet = []; T.group = new THREE.Group();
 
   const areas = (lay, keep, mat, edge, order, y) => {
     if (!lay) return;
@@ -283,7 +290,9 @@ function prepTile(T, d) {
   }
   for (const [lay, list] of [[d.poi, T.pois], [d.place, T.places]]) if (lay) {
     const to = conv(lay);
-    for (const f of lay.features) { const n = nameOf(f.props); if (n && f.type === 1 && f.geom[0]) { const p = to(f.geom[0][0]); list.push({ n, x: p[0], z: p[1] }); } }
+    for (const f of lay.features) { const n = nameOf(f.props); if (f.type !== 1 || !f.geom[0]) continue; const p = to(f.geom[0][0]);
+      if (lay === d.poi && LiveCrowd.kindOf(f.props) === 'quiet') T.quiet.push({ x: p[0], z: p[1] }); // schools, clinics, worship: never near a drop
+      if (!n) continue; list.push({ n, x: p[0], z: p[1] }); if (lay === d.poi && LiveDrop.isPublic(f.props)) T.spots.push({ n, x: p[0], z: p[1] }); }
   }
   scene.add(T.group);
 }
@@ -396,6 +405,31 @@ const marker = new THREE.Group(); marker.visible = false; scene.add(marker);
   const s = new THREE.Shape(); s.moveTo(0, 9); s.lineTo(3, 4.6); s.lineTo(-3, 4.6);
   const tip = new THREE.Mesh(new THREE.ShapeGeometry(s), ring.material); ring.rotation.x = tip.rotation.x = -Math.PI / 2; marker.add(ring, tip);
 }
+
+// ---------- the dead drop, only with ?drop in the address (opened from the day page) ----------
+const Q = new URLSearchParams(location.search), DROP = Q.has('drop'), FAST = Q.has('fast'), DAYKEY = Q.get('day') || SpyDay.dateKey(new Date());
+const beacon = new THREE.Group(); beacon.visible = false; scene.add(beacon);
+{ const m = lineMat(0xffb020, 0.9), r = new THREE.Mesh(new THREE.RingGeometry(5, 6, 40), new THREE.MeshBasicMaterial({ color: 0xffb020, transparent: true, opacity: .8, side: THREE.DoubleSide, depthWrite: false })); r.rotation.x = -Math.PI / 2; r.position.y = .3;
+  beacon.add(r, new THREE.LineSegments(geo([0, 0, 0, 0, 60, 0, -1.5, 0, 0, -1.5, 60, 0, 1.5, 0, 0, 1.5, 60, 0]), m)); }
+let spot = null, held = { t: 0, done: false }, dropSaid = '';
+const saved = () => { try { const v = JSON.parse(localStorage.getItem('spyday.spot')); return v && v.day === DAYKEY ? v : null; } catch { return null; } };
+function dropText(html) { if (html !== dropSaid) { dropSaid = html; $('drop').innerHTML = html; } }
+function dropTick(dt) {
+  if (!spot) { const s = saved(); if (s) { const [x, z] = frame.toLocal(s.lat, s.lon); spot = { n: s.n, x, z }; }
+    else if (tiles.size && [...tiles.values()].every(T => T.state === 'ready' || T.state === 'failed')) { const all = [...tiles.values()].filter(T => T.spots), c = LiveDrop.choose(all.flatMap(T => T.spots), all.flatMap(T => T.quiet), me, DAYKEY);
+      if (!c) return dropText('No public drop spot within walking distance here.'); const [lat, lon] = frame.toGeo(c.x, c.z); spot = c; localStorage.setItem('spyday.spot', JSON.stringify({ day: DAYKEY, n: c.n, lat, lon })); }
+    if (!spot) return dropText('Looking for a safe public drop spot...'); }
+  beacon.visible = true; beacon.position.set(spot.x, 0, spot.z);
+  const dx = spot.x - me.x, dz = spot.z - me.z, d = Math.hypot(dx, dz), at = d <= LiveDrop.radius(mode === 'live' ? accuracy : 0), [la, lo] = frame.toGeo(me.x, me.z);
+  const watched = flying.some(f => f.d < 60 && sight(f.pos)), dark = !FAST && !SpyDay.daylight(la, lo, new Date()), was = held.done, st = LiveDrop.hold(held, dt, at, watched, dark), esc = t => t.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+  if (held.done && !was) localStorage.setItem('spyday.drop', JSON.stringify({ day: DAYKEY, name: spot.n, at: Date.now() }));
+  const name = '<b>' + esc(spot.n) + '</b>';
+  dropText(st === 'done' ? 'PACKAGE LEFT AT ' + name + '. TOMORROW\'S PAD COLLECTED.<br><a href="day/' + (FAST ? '?fast' : '') + '">RETURN TO HQ</a>'
+    : st === 'dark' ? 'TOO DARK. FIELD JOBS RUN IN DAYLIGHT ONLY.' : st === 'watched' ? 'NUA DRONE WATCHING. WAIT UNTIL IT MOVES ON.'
+    : st === 'hold' ? 'HOLD STILL AT ' + name + ' // LEAVING THE PACKAGE<div class="meter"><i style="width:' + Math.round(held.t / LiveDrop.HOLD * 100) + '%"></i></div>'
+    : 'DEAD DROP // ' + name + '<br>' + Math.round(d) + ' M ' + LiveDrop.compass(dx, dz) + (dark ? ' // AFTER DARK, IT WILL HAVE TO WAIT' : ''));
+}
+if (DROP) { document.body.classList.add('dropmode'); document.querySelector('#start h1').textContent = 'DEAD DROP'; document.querySelector('#start p').textContent = 'Walk to the public spot your handler picked, then hold still there for ten seconds to leave the package. Tomorrow\'s pad waits for you there.'; }
 
 // ---------- NUA's drones, always somewhere in the streets of a city ----------
 const SEE_R = 300, STRAY = 400, drones = Array.from({ length: 28 }, () => makeDrone(THREE)); let patrols = [], patrolMs = 0; // patrols: the routes close enough to matter. STRAY: the furthest a drone gets from its own block
@@ -560,7 +594,7 @@ const startWatch = () => { if (watchId === null && mode === 'live') watchId = na
 const stopWatch = () => { if (watchId !== null) navigator.geolocation.clearWatch(watchId); watchId = null; };
 const stayAwake = () => { if (navigator.wakeLock && mode !== 'off') navigator.wakeLock.request('screen').then(l => { if (mode === 'off') l.release(); else lock = l; }).catch(() => {}); };
 
-function setMode(m) { mode = m; document.body.className = m; $('mode').textContent = { off: 'STANDBY', live: 'LIVE FIELD VIEW', demo: 'SIMULATED POSITION' }[m]; }
+function setMode(m) { mode = m; document.body.className = m + (DROP ? ' dropmode' : ''); $('mode').textContent = { off: 'STANDBY', live: 'LIVE FIELD VIEW', demo: 'SIMULATED POSITION' }[m]; }
 async function goLive() {
   if (mode !== 'off') return;
   if (!navigator.geolocation || !window.isSecureContext) { $('msg').textContent = 'This needs a secure (https) address and a phone with GPS.'; return; }
@@ -585,7 +619,7 @@ function off() {
   clearWorld(); gps.reset(); heading.reset(); patrols = []; flying = []; readClear(); for (const d of drones) d.hide(); craft = []; folk = []; lifeReady = false; lifeJob = null; swarm.wipe();
   frame = me = target = accuracy = compassAcc = null; shown = { x: 0, z: 0 }; look = { yaw: 0, pitch: 0 }; cellKey = gpsErr = ''; sensorAt = nudge = 0;
   pending = built = 0; placed = sensorOn = absSeen = walking = movedOut = netBad = motionDenied = false;
-  cellLine.visible = marker.visible = false; const a = cellLine.geometry.attributes.position; a.array.fill(0); a.needsUpdate = true;
+  cellLine.visible = marker.visible = beacon.visible = false; spot = null; held = { t: 0, done: held.done }; dropText(''); const a = cellLine.geometry.attributes.position; a.array.fill(0); a.needsUpdate = true;
   camera.position.set(0, EYE_H, 0); marker.position.set(0, 0, 0); sky.position.copy(camera.position); ground.position.set(0, 0, 0);
   for (const id of ['cell', 'acc', 'msg', 'fps']) $(id).textContent = '';
   $('place').textContent = 'FIELD'; $('note').style.display = 'none'; $('start').style.display = ''; updateHud(performance.now());
@@ -658,7 +692,7 @@ function loop(now) {
     if (tick) { streamTiles(now); chooseLabels(); updateCell(); }
     streamChunks();
     groundMat.uniforms.t.value = now / 1000 % 3600; MAT.beacon.opacity = now % 1600 < 800 ? 1 : .15;
-    moveLife(findPatrols(), dt); moveDrones();
+    moveLife(findPatrols(), dt); moveDrones(); if (DROP) dropTick(dt);
     renderer.render(scene, camera); drawLabels(innerWidth, innerHeight);
     hdgNow = ((-yaw / RAD) % 360 + 360) % 360; $('strip').style.transform = `translateX(${(100 - 400 - hdgNow / 360 * 400 - 12.5).toFixed(1)}px)`;
   } else if (tick) renderer.render(scene, camera);
@@ -673,6 +707,7 @@ if (new URLSearchParams(location.search).has('test')) window.__t = {
   camera, buildingAt, wallDist, frame: () => frame, flying: () => flying.map(f => ({ id: f.r.id, d: f.d, pos: f.pos, looking: f.looking || null, inside: !!buildingAt(f.pos[0], f.pos[2]) && !!ST.at(f.T.look, f.s.x, f.s.z, f.s.y) })), patrolMs: () => Math.round(patrolMs), face: p => { look.yaw = Math.atan2(-(p[0] - shown.x), -(p[2] - shown.z)); look.pitch = Math.atan2(p[1] - EYE_H, Math.hypot(p[0] - shown.x, p[2] - shown.z)); }, sight, put: (x, z) => { me = { x, z }; shown.x = x; shown.z = z; }, reading: () => reading && reading.id, traces: () => rolled.size, turn: h => { look.yaw = -h * RAD; },
   sums: () => Object.fromEntries([...tiles.values()].flatMap(T => (T.chunks || []).map((c, i) => [T.key + '/' + i, c.sum, c.group]).filter(c => c[2]).map(c => c.slice(0, 2)))),
   seen: () => { let doors = 0, ads = 0, city = 0; for (const T of tiles.values()) for (const c of T.chunks || []) { if (c.detail) { doors += c.doors; ads += c.ads; } if (c.city) city++; } return { doors, ads, city, slowestMs: Math.round(slowest) }; },
+  drop: () => ({ spot, held: { ...held }, text: $('drop').textContent, stored: localStorage.getItem('spyday.drop') }),
   state: () => ({ mode, view, me: me && { ...me }, shown: { ...shown }, hdg: hdgNow, built, pending, sensorOn, movedOut, tiles: [...tiles.values()].map(T => T.key + ' ' + T.state), info: { ...renderer.info.render }, mem: { ...renderer.info.memory } })
 };
 })();

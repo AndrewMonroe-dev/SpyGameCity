@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#020407">
+<link rel="icon" href="data:,">
+<title>SpyGame // HQ</title>
+<style>
+  :root { --bg:#020407; --cy:#36e6ff; --cy2:#0a6f80; --amb:#ffb020; --red:#ff5b5b; --tx:#c9e2e8; --grn:#3bff8a; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; } [hidden] { display:none !important; }
+  html, body { margin:0; background:var(--bg); color:var(--tx); font:15px/1.5 Consolas,"SF Mono",Menlo,"Courier New",monospace; }
+  main { max-width:560px; margin:0 auto; padding:calc(14px + env(safe-area-inset-top)) 14px calc(24px + env(safe-area-inset-bottom)); }
+  h1 { margin:0; font-size:18px; letter-spacing:.18em; color:var(--cy); } h2 { margin:0 0 6px; font-size:13px; letter-spacing:.16em; color:var(--cy); }
+  button, .btn { display:block; width:100%; margin-top:10px; padding:13px; border:1px solid var(--cy2); border-radius:4px; background:#05141a; color:var(--cy); font:600 14px Consolas,Menlo,monospace; letter-spacing:.1em; text-align:center; text-decoration:none; cursor:pointer; }
+  button.go, .btn.go { border-color:var(--grn); color:var(--grn); background:#04190e; } button.red { border-color:#7a1f1f; color:var(--red); background:#180404; }
+  button:disabled { opacity:.4; cursor:default; } :focus-visible { outline:2px solid #fff; outline-offset:2px; }
+  .card { border:1px solid #12323a; border-radius:6px; padding:12px; margin-top:12px; background:#030b0f; } .card.now { border-color:var(--cy); } .card.done { opacity:.75; }
+  .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-top:10px; text-align:center; font-size:12px; } .stats b { display:block; font-size:18px; color:#fff; }
+  .op { height:6px; background:#14242a; margin-top:8px; } .op i { display:block; height:100%; background:var(--amb); }
+  .tag { float:right; font-size:11px; letter-spacing:.12em; color:var(--amb); } .ok { color:var(--grn); } .bad { color:var(--red); }
+  p { margin:6px 0; } small { opacity:.75; } select { font:inherit; padding:8px; background:#05141a; color:var(--tx); border:1px solid var(--cy2); border-radius:4px; }
+  #radio { position:fixed; inset:0; background:var(--bg); overflow:auto; z-index:5; }
+  #tuner { position:relative; height:64px; border:1px solid var(--cy2); border-radius:6px; margin-top:10px; touch-action:none; background:repeating-linear-gradient(90deg,#0a2a33 0 1px,transparent 1px 14px); }
+  #tuner i { position:absolute; top:6px; bottom:6px; width:3px; margin-left:-1px; background:var(--red); box-shadow:0 0 8px var(--red); } #tuner span { position:absolute; bottom:2px; left:6px; font-size:11px; opacity:.7; }
+  #msg { display:flex; flex-wrap:wrap; gap:4px 14px; justify-content:center; margin:12px 0; min-height:34px; } #msg div { display:flex; gap:3px; } #msg span { width:20px; height:28px; border-bottom:2px solid var(--cy2); text-align:center; font-size:20px; color:var(--grn); }
+  #padbox { position:relative; width:100%; aspect-ratio:1; touch-action:none; } #padbox canvas { position:absolute; inset:0; width:100%; height:100%; }
+  #cap { min-height:1.5em; text-align:center; color:var(--amb); letter-spacing:.2em; }
+  .row { display:flex; gap:8px; } .row > * { flex:1; }
+</style>
+</head>
+<body>
+<main>
+  <section id="setup" hidden>
+    <h1>GRANITE SHIELD</h1>
+    <p>You are a new agent. Each day your orders come by number station, a radio voice reading numbers that only your pad can decode. Then a desk job from home, and a dead drop at a real public place.</p>
+    <p>When should your station broadcast each morning? It repeats once, four hours later.</p>
+    <select id="station"></select>
+    <p><small>Everything is saved on this phone only. Your position is never saved.</small></p>
+    <button class="go" id="begin">BEGIN</button>
+  </section>
+  <section id="hq" hidden>
+    <h1>GRANITE SHIELD // HQ</h1><small id="sub"></small>
+    <div class="stats"><div><b id="sMoney"></b>MONEY</div><div><b id="sHeat"></b>HEAT</div><div><b id="sLevel"></b>SKILL</div><div><b id="sDay"></b>DAY</div></div>
+    <div><small>OPERATION LANTERN <span id="sOp"></span>%</small><div class="op"><i id="opBar"></i></div></div>
+    <div class="card" id="cNight"><h2>OVERNIGHT REPORT</h2><div id="night"></div></div>
+    <div class="card" id="cOrders"><h2>1. ORDERS <span class="tag" id="tOrders"></span></h2><div id="orders"></div></div>
+    <div class="card" id="cDesk"><h2>2. DESK JOB <span class="tag" id="tDesk"></span></h2><div id="desk"></div></div>
+    <div class="card" id="cField"><h2>3. DEAD DROP <span class="tag" id="tField"></span></h2><div id="field"></div></div>
+    <div class="card" id="cEve"><h2>4. EVENING <span class="tag" id="tEve"></span></h2><div id="eve"></div></div>
+    <div class="card"><h2>SETTINGS</h2><p>Station time <select id="station2"></select></p>
+      <div class="row"><a class="btn" id="testLink">TEST MODE</a><button id="nextDay" hidden>NEXT DAY (TEST)</button></div>
+      <button class="red" id="wipe">WIPE EVERYTHING</button></div>
+  </section>
+</main>
+<section id="radio" hidden><main>
+  <h1>NUMBER STATION</h1><p id="rSay">Slide along the band until the static clears.</p>
+  <div id="tuner" role="slider" aria-label="Frequency" tabindex="0"><i></i><span id="freq"></span></div>
+  <div id="msg" aria-label="Message"></div>
+  <p id="cap" aria-live="polite"></p>
+  <div id="padbox"><canvas id="under"></canvas><canvas id="coat"></canvas></div>
+  <p><small>Scratch a cell when you hear its number. Scratched cells stay scratched.</small></p>
+  <div class="row"><button id="caption" aria-pressed="false">SHOW NUMBERS</button><button id="leave">BACK TO HQ</button></div>
+  <button class="go" id="burn" hidden>BURN THE PAD</button>
+</main></section>
+<script src="day-core.js"></script>
+<script>
+(() => {
+'use strict';
+const D = SpyDay, $ = id => document.getElementById(id), Q = new URLSearchParams(location.search), FAST = Q.has('fast'), STORE = D.KEY + (FAST ? '.test' : '');
+let st = null; const T = { quick: false }; // T: test switches
+const load = () => { try { return JSON.parse(localStorage.getItem(STORE)); } catch { return null; } }, save = () => localStorage.setItem(STORE, JSON.stringify(st));
+const keyNow = () => (FAST ? 'T' : '') + D.dateKey(new Date(Date.now() + (st && st.offset || 0) * 86400000));
+const take = k => { try { const v = JSON.parse(localStorage.getItem(k)); localStorage.removeItem(k); return v; } catch { return null; } };
+const esc = t => String(t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+const clock = h => { const d = new Date(); d.setHours(Math.floor(h), Math.round(h % 1 * 60), 0, 0); return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
+for (const id of ['station', 'station2']) for (let h = 5; h <= 12; h += 0.5) { const o = document.createElement('option'); o.value = h; o.textContent = clock(h); if (h === 8) o.selected = true; $(id).append(o); }
+const air = () => (FAST ? { kind: 'live', ends: Date.now() + 1800000 } : D.onAir(st, Date.now()));
+
+// ---------- keeping the day up to date ----------
+function sync() {
+  st = load(); if (!st) { $('setup').hidden = false; $('hq').hidden = true; return; }
+  const key = keyNow();
+  if (!st.day || st.day.key !== key) { if (st.day && st.day.phase !== 'done') D.evening(st); D.startDay(st, key); }
+  const d = st.day, sig = take('spyday.signal'), drop = take('spyday.drop');
+  if (sig && sig.day === key && d.phase === 'desk') D.deskDone(st, sig);
+  if (drop && drop.day === key && d.phase === 'field') { D.dropDone(st, drop); localStorage.removeItem('spyday.spot'); }
+  if (d.phase === 'orders') { const a = air(); if (!a.kind && !a.next) D.missOrders(st); }
+  if (d.phase === 'evening') D.evening(st);
+  save(); render();
+}
+function card(id, state, tag) { $('c' + id).className = 'card ' + state; $('t' + id).textContent = tag; }
+function render() {
+  $('setup').hidden = true; $('hq').hidden = false; const d = st.day, key = keyNow(), q = (FAST ? '&fast' : '') + '&day=' + encodeURIComponent(key);
+  $('sub').textContent = (FAST ? 'TEST MODE // ' : '') + key.replace(/^T/, '') + ' // STATION ' + clock(st.station);
+  $('sMoney').textContent = st.money; $('sHeat').textContent = st.heat; $('sLevel').textContent = D.level(st); $('sDay').textContent = st.days + 1; $('sOp').textContent = st.op; $('opBar').style.width = st.op + '%';
+  $('night').innerHTML = d.night.map(e => '<p>' + esc(e.text) + (e.money ? ' <span class="' + (e.money > 0 ? 'ok' : 'bad') + '">' + (e.money > 0 ? '+' : '') + e.money + '</span>' : '') + (e.heat > 0 ? ' <span class="bad">heat +' + e.heat + '</span>' : '') + '</p>').join('');
+  // orders
+  const o = d.orders, phase = d.phase;
+  if (phase === 'nopad') { card('Orders', 'now', 'NO PAD'); $('orders').innerHTML = '<p>You never collected today\'s pad, so this morning\'s broadcast is unreadable. HQ can send a replacement for 10.</p><button class="go" id="buyPad"' + (st.money < 10 ? ' disabled' : '') + '>BUY A REPLACEMENT PAD (10)</button>'; $('buyPad').onclick = () => { D.newPad(st); save(); render(); }; }
+  else if (phase === 'orders') { const a = air(); card('Orders', 'now', a.kind ? 'ON AIR' : 'WAITING');
+    $('orders').innerHTML = a.kind ? '<p>Your station is on air' + (a.kind === 'repeat' ? ' (the repeat, no bonus)' : '') + ' until ' + new Date(a.ends).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '. Headphones help.</p><button class="go" id="tune">TUNE IN</button>' : '<p>Next broadcast at ' + new Date(a.next).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '. Come back then.</p>';
+    if (a.kind) $('tune').onclick = () => openRadio(a); }
+  else { card('Orders', 'done', o.missed ? 'MISSED' : 'DONE'); const got = D.decoded(o); let i = 0; $('orders').innerHTML = o.missed ? '<p>You missed both broadcasts. You will have to work without orders today.</p>' : '<p>' + o.pad.text.split(' ').map(w => [...w].map(c => got[i++] ? c : '\u00b7').join('')).join(' ') + (o.live ? ' <span class="ok">+5 first broadcast</span>' : '') + '</p>'; }
+  // desk
+  if (phase === 'desk') { card('Desk', 'now', 'READY'); $('desk').innerHTML = '<p>An enemy transmission was caught overnight. Decode it in SIGNAL.EXE at level ' + D.level(st) + '. Four characters give a lead, all six raise your skill. Turn the phone sideways.</p><a class="btn go" href="../signal/?job=' + D.level(st) + q + '">OPEN THE INTERCEPT</a>'; }
+  else if (d.desk) { card('Desk', 'done', d.desk.strong ? 'STRONG LEAD' : 'WEAK LEAD'); $('desk').innerHTML = '<p>' + d.desk.got + ' of ' + d.desk.of + ' characters' + (d.desk.traced ? ', and they traced you (heat +2)' : '') + '. ' + (d.desk.strong ? 'A strong lead on where to make the drop.' : 'A weak lead. The drop will pay less.') + '</p>'; }
+  else { card('Desk', '', 'LOCKED'); $('desk').innerHTML = '<p><small>Opens after the orders.</small></p>'; }
+  // field
+  if (phase === 'field') { card('Field', 'now', 'READY'); $('field').innerHTML = '<p>Walk to a public place your handler picks near you, then hold still there for ten seconds. Field jobs run in daylight only. Watch for NUA drones. Look up from the screen when you walk.</p><a class="btn go" href="../live.html?drop' + q + '">GO TO THE DROP</a><button id="skip">SKIP THE DROP TODAY</button>'; $('skip').onclick = () => { if (confirm('Skip the drop? You will not collect tomorrow\'s pad.')) { D.evening(st); save(); render(); } }; }
+  else if (d.drop) { card('Field', 'done', 'DONE'); $('field').innerHTML = '<p>Package left at ' + esc(d.drop.name) + '. Tomorrow\'s pad collected.</p>'; }
+  else if (phase === 'done') { card('Field', 'done', 'SKIPPED'); $('field').innerHTML = '<p>No drop today. Tomorrow\'s pad was not collected.</p>'; }
+  else { card('Field', '', 'LOCKED'); $('field').innerHTML = '<p><small>Opens after the desk job.</small></p>'; }
+  // evening
+  if (phase === 'done') { const r = d.result; card('Eve', 'now', 'DAY OVER'); $('eve').innerHTML = '<p>Paid <span class="ok">' + r.pay + '</span>. Operation Lantern +' + r.op + '%. Heat ' + r.heat + '.</p><p>' + esc(r.hint) + '</p><p><small>' + (st.pad ? 'Your pad for tomorrow is ready.' : 'You have no pad for tomorrow.') + ' Tomorrow\'s broadcast is at ' + clock(st.station) + '.</small></p>'; }
+  else { card('Eve', '', ''); $('eve').innerHTML = '<p><small>Your results arrive when the day\'s work is done.</small></p>'; }
+  $('station2').value = st.station; $('testLink').href = FAST ? './' : '?fast'; $('testLink').textContent = FAST ? 'LEAVE TEST MODE' : 'TEST MODE'; $('nextDay').hidden = !FAST;
+}
+$('begin').onclick = () => { st = D.fresh(+$('station').value); save(); sync(); };
+$('station2').onchange = () => { st.station = +$('station2').value; save(); sync(); };
+$('nextDay').onclick = () => { st.offset = (st.offset || 0) + 1; save(); sync(); };
+$('wipe').onclick = () => { if (confirm('Wipe your agent and start over?')) { localStorage.removeItem(STORE); for (const k of ['spyday.signal', 'spyday.drop', 'spyday.spot']) localStorage.removeItem(k); sync(); } };
+addEventListener('pageshow', sync); document.addEventListener('visibilitychange', () => { if (!document.hidden && $('radio').hidden) sync(); }); setInterval(() => { if ($('radio').hidden && !$('hq').hidden) sync(); }, 30000);
+
+// ---------- sound: static, the station's tune, the voice ----------
+let au = null;
+function audio() {
+  if (!au) try { const c = new (window.AudioContext || window.webkitAudioContext)(), b = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), x = b.getChannelData(0); for (let i = 0; i < x.length; i++) x[i] = Math.random() * 2 - 1;
+    const n = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); n.buffer = b; n.loop = true; f.type = 'bandpass'; f.frequency.value = 1800; f.Q.value = 0.6; g.gain.value = 0; n.connect(f).connect(g).connect(c.destination); n.start(); au = { c, hiss: g }; } catch { return null; }
+  if (au.c.state !== 'running') au.c.resume().catch(() => {}); return au;
+}
+const hiss = v => { if (au) au.hiss.gain.setTargetAtTime(v, au.c.currentTime, 0.08); };
+function note(f, at, len, vol = 0.12) { if (!au) return; const o = au.c.createOscillator(), g = au.c.createGain(); o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol, at + 0.02); g.gain.exponentialRampToValueAtTime(0.001, at + len); o.connect(g).connect(au.c.destination); o.start(at); o.stop(at + len + 0.05); }
+const wait = ms => new Promise(r => setTimeout(r, T.quick ? 5 : ms));
+function tune() { if (au) { const t = au.c.currentTime; [659, 587, 523, 587, 659, 659, 659, 0, 587, 587, 587].forEach((f, i) => f && note(f, t + i * 0.28, 0.25)); } return wait(3400); }
+function tone() { if (au) note(1000, au.c.currentTime, 0.35, 0.08); return wait(900); }
+let voice = null; const pickVoice = () => { const v = speechSynthesis.getVoices(); voice = v.find(x => /^en/i.test(x.lang) && /male|daniel|fred|alex|david|google uk english male/i.test(x.name)) || v.find(x => /^en/i.test(x.lang)) || null; };
+if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+function say(text) {
+  if (T.quick || !('speechSynthesis' in window)) return wait(text.length * 70);
+  return new Promise(res => { const u = new SpeechSynthesisUtterance(text), done = () => { clearTimeout(t); res(); }, t = setTimeout(done, 1500 + text.length * 110); u.rate = FAST ? 0.95 : 0.8; u.pitch = 0.6; if (voice) u.voice = voice; u.onend = u.onerror = done; speechSynthesis.speak(u); });
+}
+
+// ---------- the radio: tune in, listen, scratch ----------
+let tuneAt = 0.5, target = 0.5, lockedFor = 0, playing = false, onAirNow = null, captions = false, run = 0;
+function openRadio(a) {
+  audio(); if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance(' ')); // iPhone only lets a page speak after a tap
+  onAirNow = a; target = 0.15 + (D.hash(st.day.key) % 70) / 100; tuneAt = target > 0.5 ? 0.05 : 0.95; lockedFor = 0; playing = false; run++;
+  $('radio').hidden = false; $('hq').hidden = true; $('rSay').textContent = 'Slide along the band until the static clears.'; $('cap').textContent = ''; $('burn').hidden = true; scrollTo(0, 0); drawTuner(); drawPad(); drawMsg(); hiss(0.3);
+}
+function closeRadio() { run++; playing = false; hiss(0); if ('speechSynthesis' in window) speechSynthesis.cancel(); $('radio').hidden = true; sync(); }
+$('leave').onclick = closeRadio;
+$('caption').onclick = () => { captions = !captions; $('caption').setAttribute('aria-pressed', captions); $('caption').textContent = captions ? 'HIDE NUMBERS' : 'SHOW NUMBERS'; if (!captions) $('cap').textContent = ''; };
+function drawTuner() { $('tuner').querySelector('i').style.left = (tuneAt * 100) + '%'; $('freq').textContent = (3500 + tuneAt * 4000).toFixed(0) + ' kHz'; }
+function setTune(v) { if (playing) return; tuneAt = Math.max(0, Math.min(1, v)); drawTuner(); const off = Math.abs(tuneAt - target); hiss(Math.min(0.35, 0.03 + off * 1.6)); $('rSay').textContent = off < 0.02 ? 'Signal found. Hold it there...' : off < 0.08 ? 'Something is under the static...' : 'Slide along the band until the static clears.'; }
+let tuneDrag = null; const tuner = $('tuner');
+tuner.addEventListener('pointerdown', e => { e.preventDefault(); audio(); tuneDrag = e.pointerId; tuner.setPointerCapture(e.pointerId); const b = tuner.getBoundingClientRect(); setTune((e.clientX - b.left) / b.width); });
+tuner.addEventListener('pointermove', e => { if (tuneDrag !== e.pointerId) return; const b = tuner.getBoundingClientRect(); setTune((e.clientX - b.left) / b.width); });
+for (const n of ['pointerup', 'pointercancel']) tuner.addEventListener(n, () => { tuneDrag = null; });
+tuner.addEventListener('keydown', e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setTune(tuneAt + (e.key === 'ArrowRight' ? 0.005 : -0.005)); } });
+setInterval(() => { if ($('radio').hidden || playing) return; if (Math.abs(tuneAt - target) < 0.02) { lockedFor += 0.1; if (lockedFor >= 1) broadcast(); } else lockedFor = 0; }, 100);
+async function broadcast() {
+  playing = true; const me = ++run, o = st.day.orders; hiss(0.035); $('rSay').textContent = 'ON AIR. Listen for the numbers, and scratch each one.';
+  for (const item of D.script(o.pad)) { if (me !== run) return;
+    if (item.tune) await tune(); else if (item.tone) { if (captions) $('cap').textContent = '// NEXT WORD //'; await tone(); }
+    else { if (captions) $('cap').textContent = item.cell === undefined ? '' : String(item.cell).padStart(2, '0'); await say(item.say); await wait(700); } }
+  if (me !== run) return; $('cap').textContent = ''; $('rSay').textContent = 'The broadcast is over. Finish scratching what you heard, then burn the pad.'; $('burn').hidden = false; playing = 'over';
+}
+$('burn').onclick = () => { D.finishOrders(st, onAirNow.kind); save(); closeRadio(); };
+function drawMsg() { const o = st.day.orders, got = D.decoded(o); let i = 0; $('msg').replaceChildren(...o.pad.text.split(' ').map(w => { const g = document.createElement('div'); for (const c of w) { const s = document.createElement('span'); s.textContent = got[i++] ? c : ''; g.append(s); } return g; }));
+  if (got.every(Boolean)) { $('burn').hidden = false; $('rSay').textContent = 'Message complete. Burn the pad.'; } }
+// the pad: letters underneath, silver on top. A cell opens when it has been rubbed enough, not when a finger crosses it
+const under = $('under'), coat = $('coat'), cu = under.getContext('2d'), cc = coat.getContext('2d'); let px = 0, rub = new Map(), last = null;
+function drawPad() {
+  const box = $('padbox').getBoundingClientRect(), r = Math.min(devicePixelRatio || 1, 2); px = box.width / 10; for (const c of [under, coat]) { c.width = box.width * r; c.height = box.width * r; c.getContext('2d').setTransform(r, 0, 0, r, 0, 0); }
+  const o = st.day.orders; cu.fillStyle = '#04120a'; cu.fillRect(0, 0, box.width, box.width); cu.textAlign = 'center'; cu.textBaseline = 'middle'; cu.font = 'bold ' + Math.round(px * 0.55) + 'px Consolas,Menlo,monospace';
+  for (let k = 0; k < 100; k++) { const x = k % 10 * px, y = Math.floor(k / 10) * px, hit = o.pad.order.includes(k); cu.fillStyle = hit ? '#0b2a18' : '#170808'; cu.fillRect(x + 1, y + 1, px - 2, px - 2); cu.fillStyle = hit ? '#3bff8a' : '#ff7070'; cu.fillText(o.pad.cells[k], x + px / 2, y + px / 2 + 1); }
+  cc.globalCompositeOperation = 'source-over'; cc.font = Math.round(px * 0.3) + 'px Consolas,Menlo,monospace'; cc.textAlign = 'center'; cc.textBaseline = 'middle';
+  for (let k = 0; k < 100; k++) { const x = k % 10 * px, y = Math.floor(k / 10) * px; if (o.scratched.includes(k)) continue; const g = cc.createLinearGradient(x, y, x + px, y + px); g.addColorStop(0, '#9aa7ad'); g.addColorStop(0.5, '#d9e1e4'); g.addColorStop(1, '#7e8b91'); cc.fillStyle = g; cc.fillRect(x + 1, y + 1, px - 2, px - 2); cc.fillStyle = '#2b3337'; cc.fillText(String(k).padStart(2, '0'), x + px / 2, y + px / 2); }
+  cc.globalCompositeOperation = 'destination-out'; rub = new Map();
+}
+function open(k) { const r = D.scratch(st, k); if (!r) return; cc.clearRect(k % 10 * px, Math.floor(k / 10) * px, px, px); if (au) note(r === 'hit' ? 880 : 180, au.c.currentTime, 0.15, 0.06); save(); drawMsg(); }
+function scrape(x, y) { if (!last) { last = [x, y]; return; } const k = Math.floor(y / px) * 10 + Math.floor(x / px), [lx, ly] = last, d = Math.hypot(x - lx, y - ly); last = [x, y];
+  if (k < 0 || k > 99 || x < 0 || y < 0 || x >= px * 10) return; cc.lineWidth = px * 0.42; cc.lineCap = 'round'; cc.beginPath(); cc.moveTo(lx, ly); cc.lineTo(x, y); cc.stroke();
+  if (Math.floor(ly / px) * 10 + Math.floor(lx / px) !== k) return; const v = (rub.get(k) || 0) + d; rub.set(k, v); if (v >= px * 1.6) open(k); }
+coat.addEventListener('pointerdown', e => { e.preventDefault(); audio(); coat.setPointerCapture(e.pointerId); const b = coat.getBoundingClientRect(); last = null; scrape(e.clientX - b.left, e.clientY - b.top); });
+coat.addEventListener('pointermove', e => { if (!e.buttons && e.pointerType === 'mouse') return; const b = coat.getBoundingClientRect(); scrape(e.clientX - b.left, e.clientY - b.top); });
+for (const n of ['pointerup', 'pointercancel']) coat.addEventListener(n, () => { last = null; });
+addEventListener('resize', () => { if (!$('radio').hidden) drawPad(); });
+
+if (Q.has('test')) window.__t = { T, st: () => st, sync, target: () => target, setTune, scratchCell: k => open(k), cellPx: () => px, playing: () => playing };
+sync();
+})();
+</script>
+</body>
+</html>

@@ -27,6 +27,7 @@
   .screen { position:relative; height:100%; min-height:0; border:2px solid var(--cy2); border-radius:10px; overflow:hidden; background:#03090c; } #scope { position:absolute; inset:0; width:100%; height:100%; display:block; }
   #say { position:absolute; left:6px; right:6px; bottom:5px; text-align:center; font-size:15px; color:#fff; text-shadow:0 0 4px #000, 0 0 8px #000; pointer-events:none; }
   #keys { display:grid; grid-template-columns:repeat(16,1fr); gap:4px; } #keys button { min-height:40px; padding:0; color:#fff; display:grid; place-items:center; } #keys svg { height:31px; } #keys .bad { background:#5a1616; border-color:var(--red); } #keys .good { background:#0d4d2b; border-color:var(--grn); }
+  #hq { color:var(--grn); border:1px solid var(--grn); border-radius:4px; padding:12px 18px; text-decoration:none; font-weight:600; }
   #menu, #end, #turn { position:fixed; inset:0; z-index:2; overflow:auto; background:var(--bg); display:flex; flex-direction:column; align-items:center; justify-content:safe center; gap:10px; text-align:center; padding:12px calc(16px + env(safe-area-inset-right)) 12px calc(16px + env(safe-area-inset-left)); touch-action:auto; }
   #turn { z-index:3; display:none; } @media (orientation:portrait) and (max-width:600px) { #turn { display:flex; } }
   h1 { margin:0; font-size:26px; letter-spacing:.14em; color:var(--cy); } p { margin:0; max-width:620px; } .big { display:flex; gap:10px; align-items:center; min-height:44px; font-size:26px; color:var(--grn); } .big svg { height:44px; }
@@ -45,7 +46,7 @@
   <div id="keys"></div>
 </div>
 <div id="menu"><h1>SIGNAL.EXE</h1><p>Something is hidden in the static. Turn both dials until it comes together, then tap the same shape.</p><div id="levels"></div><p class="pc">On a computer: drag the dials with the mouse, or use left and right for one dial, up and down for the other. Click the character, or type it in levels 1 and 2.</p></div>
-<div id="end" hidden><h1 id="title"></h1><p id="story"></p><div class="big" id="full"></div><p id="score"></p><div class="row"><button id="again">PLAY AGAIN</button><button id="onward">NEXT LEVEL</button><button id="back">MENU</button></div></div>
+<div id="end" hidden><h1 id="title"></h1><p id="story"></p><div class="big" id="full"></div><p id="score"></p><div class="row"><a id="hq" hidden>RETURN TO HQ</a><button id="again">PLAY AGAIN</button><button id="onward">NEXT LEVEL</button><button id="back">MENU</button></div></div>
 <div id="turn"><h1>TURN YOUR PHONE</h1><p>Hold it sideways, with a thumb on each side. If nothing happens, switch off the rotation lock.</p></div>
 <script src="core.js?v=3"></script>
 <script>
@@ -97,6 +98,7 @@ function end() {
   const r = g.result, all = r.got === g.code.length, enough = r.got >= S.LEVELS[g.level].enough; $('game').hidden = true; $('end').hidden = false; hum(); $('title').textContent = all ? 'CODE BROKEN' : enough ? (r.traced ? 'TRACED WITH PART OF IT' : 'PART OF THE CODE') : 'TRACED'; $('title').style.color = enough ? 'var(--grn)' : 'var(--red)';
   $('story').textContent = !g.level ? 'That is all there is to it. Next time the signal will not sit still.' : all ? 'Every character, and the line is clean.' : enough ? (r.traced ? 'You stayed too long, but you kept what you had.' : 'You got out before they found you.') : 'They found you before you had enough.';
   $('full').replaceChildren(...[...g.code].map((c, i) => i < r.got ? sign(c) : '\u00b7')); $('score').textContent = (g.level ? `Pay ${r.pay}, heat +${r.heat}. ` : '') + `${r.seconds} seconds, ${r.misses} wrong tap${r.misses === 1 ? '' : 's'}.`; $('onward').hidden = g.level === S.LEVELS.length - 1 || !enough;
+  if (JOB) { $('again').hidden = $('onward').hidden = $('back').hidden = true; $('hq').hidden = false; try { localStorage.setItem('spyday.signal', JSON.stringify({ day: Q.get('day'), level: g.level + 1, got: r.got, of: g.code.length, traced: r.traced })); } catch { /* storage off, the result is lost */ } }
 }
 S.LEVELS.forEach((l, i) => { const b = document.createElement('button'), t = document.createElement('b'), s = document.createElement('small'), n = document.createElement('i'), k = S.keysOf(i); t.textContent = `${i + 1}. ${l.name}`; s.textContent = l.about; n.append(...[[0, 1, 24], [18, 20, 23], [0, 5, 12], [0, 1, 2], [7, 22, 29]][i].map(j => sign(k[j]))); b.append(t, n, s); $('levels').append(b); choose(b, () => { sound(); begin(i); }); });
 choose($('again'), () => { sound(); begin(g.level); }); choose($('onward'), () => { sound(); begin(g.level + 1); }); choose($('back'), menu); press($('quit'), menu);
@@ -125,6 +127,8 @@ function loop(now) {
   dials.forEach((d, i) => d.classList.toggle('hint', i === point)); if ($('say').textContent !== text) $('say').textContent = text; draw(now); hum();
 }
 requestAnimationFrame(loop);
+// job mode: opened from the SpyGame day page, straight into one game, the result goes back to HQ
+const Q = new URLSearchParams(location.search), JOB = Q.has('job'); if (JOB) { $('hq').href = '../day/' + (Q.has('fast') ? '?fast' : ''); $('quit').hidden = true; begin(Math.max(1, Math.min(S.LEVELS.length, +Q.get('job') || 2)) - 1); }
 if (new URLSearchParams(location.search).has('test')) window.__t = { game: () => g, begin, finger: () => finger.map(f => !!f), steps: () => steps, volume: () => au ? au.out.gain.value : null };
 })();
 </script>
